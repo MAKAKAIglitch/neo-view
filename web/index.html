@@ -47,18 +47,23 @@
           <option value="osm">OpenStreetMap</option>
         </optgroup>
         <optgroup label="CARTO">
-          <option value="carto-dark">CARTO Dark Matter</option>
           <option value="carto-light">CARTO Positron</option>
           <option value="carto-voyager">CARTO Voyager</option>
         </optgroup>
       </select><span class="material-icons-round chevron">expand_more</span></div>
-      <p class="hint">OpenFreeMap работает без API-ключа. Выбранная карта загружается из сети.</p>
+      <label class="layer map-theme-toggle" for="darkMapToggle">
+        <input type="checkbox" id="darkMapToggle">
+        <span class="dot map-dark"></span>
+        <span>Тёмная карта</span>
+        <strong>CARTO</strong>
+      </label>
+      <p class="hint">Переключатель включает CARTO Dark Matter. При выключении вернётся выбранная выше карта.</p>
     </section>
     <section class="section-block history-section">
       <div class="section-title"><span>ИСТОРИЯ ИМПОРТА</span><button id="clearHistory" class="text-btn">Очистить</button></div>
       <div id="historyList" class="history-list"><div class="empty-small">Пока нет импортов</div></div>
     </section>
-    <footer><span>NEO VIEW <b>0.2.0</b></span><span>MIT · Локальная обработка</span></footer>
+    <footer><span>NEO VIEW <b>0.3.0</b></span><span>MIT · Локальная обработка</span></footer>
   </aside>
   <section class="workspace">
     <div class="map-toolbar">
