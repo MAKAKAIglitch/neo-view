@@ -1,27 +1,53 @@
 # Neo View
 
-Local-first viewer for NeoStumbler exports.
+**Локальный просмотрщик экспортов NeoStumbler** с русским интерфейсом, интерактивной картой и локальным хранением.
 
-## Run locally
+## Запуск
 
-Requirements: Python 3.10+ and a modern browser.
+Требуется Python 3 (для локального HTTP-сервера) и современный браузер.
 
-1. Clone the repository.
-2. Run `start.bat` on Windows, or `./start.sh` on Linux/macOS.
-3. Open http://127.0.0.1:8765.
+1. Скачайте репозиторий.
+2. Запустите `start.bat` в Windows или `./start.sh` в Linux/macOS.
+3. Откройте http://127.0.0.1:8765.
 
-No account, backend, telemetry, or upload service is used. Imported exports, edits, deletion history, and map preferences are stored in this browser's IndexedDB/local storage on this device.
+Сервер слушает только loopback-интерфейс `127.0.0.1` и не публикует приложение в локальную сеть.
 
-## Imports
+## Карты
 
-- ZIP archives containing CSV exports.
-- Individual CSV files with cellular, Wi-Fi, or Bluetooth records.
-- SQLite support will be added after validating the exact schema against real NeoStumbler export samples.
+- OpenFreeMap: Liberty, Bright, Positron — векторные стили без API-ключа.
+- OpenStreetMap — стандартная растровая карта.
+- CARTO: Dark Matter, Positron, Voyager.
 
-## Privacy
+Источники карт загружаются из интернета. Их условия использования и ограничения применяются независимо от лицензии Neo View.
 
-The local HTTP server only serves the static application. Import files are parsed in the browser and are not sent to the server. Map tiles are fetched from the selected map provider, so that provider can see tile requests and approximate viewed areas.
+## Импорт
 
-## License
+- CSV.
+- ZIP с CSV и/или SQLite.
+- SQLite / DB (экспериментальная поддержка): импортируются строки таблиц, где координаты широты и долготы находятся в одной записи.
+
+**Важно:** совместимость с конкретной схемой NeoStumbler SQLite ещё требует проверки на реальном обезличенном экспорте. Нормализованные базы с отдельными таблицами координат могут требовать специального адаптера.
+
+## Возможности
+
+- Русский интерфейс.
+- Слои сотовых сетей, Wi-Fi и Bluetooth.
+- Поиск по идентификаторам и полям записи.
+- Тепловой слой.
+- Переключение карт и светлой/тёмной темы.
+- Удаление отдельных записей.
+- История импортов.
+- Экспорт отфильтрованных записей в CSV.
+- Локальное хранение импортов в IndexedDB.
+
+## Конфиденциальность
+
+Файлы разбираются в браузере и не отправляются на локальный сервер. Данные и изменения хранятся в IndexedDB браузера. Выбранный поставщик карты получает запросы на тайлы и может видеть примерную область просмотра. Для полностью автономной работы потребуется отдельно настроить локальные картографические тайлы.
+
+## Зависимости
+
+Leaflet заменён на MapLibre GL JS для поддержки векторных стилей OpenFreeMap. JSZip используется для ZIP, sql.js — для чтения SQLite. Библиотеки загружаются через CDN.
+
+## Лицензия
 
 MIT.
