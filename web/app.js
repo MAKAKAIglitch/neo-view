@@ -173,7 +173,7 @@ function downloadRecordsCSV(rows,filename){
  if(!rows.length)return;
  const keys=["type","identifier","latitude","longitude","observed","source","properties"];
  const quote=value=>'"'+String(value??"").replace(/"/g,'""')+'"';
- const csv="\\uFEFF"+[keys.join(","),...rows.map(r=>[r.kind,r.identifier,r.lat,r.lon,r.observed,r.source,JSON.stringify(r.properties??{})].map(quote).join(","))].join("\\r\\n");
+ const csv="\uFEFF"+[keys.join(","),...rows.map(r=>[r.kind,r.identifier,r.lat,r.lon,r.observed,r.source,JSON.stringify(r.properties??{})].map(quote).join(","))].join("\r\n");
  const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
  const link=document.createElement("a");link.href=url;link.download=filename;
  document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
