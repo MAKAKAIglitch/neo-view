@@ -70,7 +70,7 @@ function setupAreaSelection(){
  selectionBox=document.createElement("div");
  selectionBox.className="area-selection-box";
  selectionBox.hidden=true;
- map.getContainer().appendChild(selectionBox);
+ map.getCanvasContainer().appendChild(selectionBox);
  map.on("mousedown",event=>{
   if(!areaSelectMode||event.originalEvent?.button!==0)return;
   event.preventDefault();
