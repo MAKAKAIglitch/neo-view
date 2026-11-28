@@ -2,7 +2,7 @@ import * as maplibregl from "https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-
 /* Neo View 0.3.0 — MapLibre UI with Rust API and local SQLite persistence. */
 (() => {
 "use strict";
-let map,records=[],selected=null,currentStyle="ofm-liberty",darkMap=false,mapReady=false,areaSelectMode=false,areaSelection=null,areaSelectionIds=[],lastAreaDeletedBatchId=null;selectionBox=null,dragStart=null,restoreDragPan=false,measureMode=false,measurementPoints=[];
+let map,records=[],selected=null,currentStyle="ofm-liberty",darkMap=false,mapReady=false,areaSelectMode=false,areaSelection=null,areaSelectionIds=[],lastAreaDeletedBatchId=null,selectionBox=null,dragStart=null,restoreDragPan=false,measureMode=false,measurementPoints=[];
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(url,options={}){const response=await fetch(url,options);if(!response.ok)throw Error((await response.text())||("HTTP "+response.status));if(response.status===204)return null;return response.json();}
