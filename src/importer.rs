@@ -46,7 +46,7 @@ fn parse_zip(bytes: &[u8], source: &str) -> Result<Vec<NewRecord>> {
     let mut supported_files = 0usize;
 
     for index in 0..archive.len() {
-        let mut entry = archive.by_index(index)?;
+        let entry = archive.by_index(index)?;
         if entry.is_dir() {
             continue;
         }
@@ -197,7 +197,7 @@ fn import_neostumbler_schema(connection: &Connection, source: &str) -> Result<Ve
         }
         let sql = format!("SELECT * FROM {}", quote_identifier(table));
         let mut statement = connection.prepare(&sql)?;
-        let names = statement.column_names().iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
+        let names = statement.column_names().map(str::to_owned).collect::<Vec<_>>();
         let mut rows = statement.query([])?;
         let mut index = 0usize;
         while let Some(row) = rows.next()? {
@@ -241,7 +241,7 @@ fn read_joined_entity(
     );
 
     let mut statement = connection.prepare(&sql)?;
-    let names = statement.column_names().iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
+    let names = statement.column_names().map(str::to_owned).collect::<Vec<_>>();
     let mut rows = statement.query([])?;
     let mut records = Vec::new();
     let mut index = 0usize;
