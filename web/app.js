@@ -266,15 +266,17 @@ function exportAreaGeoJSON(){
  document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 async function deleteAreaRecords(){
- const ids=[...areaSelectionIds];if(!ids.length)return;
+ const ids=[...areaSelectionIds],polygon=areaSelection?.coordinates?.[0];
+ if(!ids.length||!polygon?.length)return;
  if(!confirm("Удалить "+ids.length.toLocaleString("ru-RU")+" записей внутри выделенной области? Их можно будет восстановить даже после перезагрузки страницы."))return;
  try{
-  const result=await api("/api/records/bulk-delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ids})});
+  const result=await api("/api/records/bulk-delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({polygon})});
   lastAreaDeletedBatchId=result.batch_id||null;
   if(lastAreaDeletedBatchId)localStorage.setItem("neo-view-last-area-batch",lastAreaDeletedBatchId);
   else localStorage.removeItem("neo-view-last-area-batch");
   await refreshRecords();await renderHistory();
-  setStatus("Удалено "+result.affected.toLocaleString("ru-RU")+" записей из области. Последнюю групповую операцию можно восстановить.",false);
+  const mismatch=result.affected!==ids.length;
+  setStatus("Удалено "+result.affected.toLocaleString("ru-RU")+" из "+ids.length.toLocaleString("ru-RU")+" записей области."+(mismatch?" Количество на сервере и карте различалось.":"")+" Последнюю групповую операцию можно восстановить.",mismatch);
  }catch(error){setStatus(error.message,true);}
 }
 async function restoreAreaRecords(){
