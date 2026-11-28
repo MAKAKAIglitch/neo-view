@@ -354,7 +354,7 @@ async fn bulk_delete_records(
         return Err(api_error(StatusCode::BAD_REQUEST, "No records were selected"));
     }
     if payload.ids.len() > 100_000 {
-        return Err(api_error(StatusCode::PAYLOAD_TOO_LARGE, "At most 10,000 records can be changed at once"));
+        return Err(api_error(StatusCode::PAYLOAD_TOO_LARGE, "At most 100,000 records can be changed at once"));
     }
 
     let mut db = state.db.lock().map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Database lock failed"))?;
