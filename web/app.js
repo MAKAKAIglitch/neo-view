@@ -121,40 +121,49 @@ function updateSelectionBox(x1,y1,x2,y2){
  selectionBox.style.left=left+"px";selectionBox.style.top=top+"px";
  selectionBox.style.width=Math.abs(x2-x1)+"px";selectionBox.style.height=Math.abs(y2-y1)+"px";
 }
+function mapPointFromMouseEvent(event){
+ const rect=map.getContainer().getBoundingClientRect();
+ return {
+  x:Math.max(0,Math.min(rect.width,event.clientX-rect.left)),
+  y:Math.max(0,Math.min(rect.height,event.clientY-rect.top))
+ };
+}
+function updateAreaDrag(event){
+ if(!dragStart||!selectionBox)return;
+ const point=mapPointFromMouseEvent(event);
+ updateSelectionBox(dragStart.x,dragStart.y,point.x,point.y);
+}
 function setupAreaSelection(){
  selectionBox=document.createElement("div");
  selectionBox.className="area-selection-box";
  selectionBox.hidden=true;
- map.getCanvasContainer().appendChild(selectionBox);
+ map.getContainer().appendChild(selectionBox);
  map.on("mousedown",event=>{
   if(!areaSelectMode||event.originalEvent?.button!==0)return;
   event.preventDefault();
-  dragStart={x:event.point.x,y:event.point.y};
+  dragStart=mapPointFromMouseEvent(event.originalEvent);
   restoreDragPan=map.dragPan.isEnabled();
   map.dragPan.disable();
   selectionBox.hidden=false;
   updateSelectionBox(dragStart.x,dragStart.y,dragStart.x,dragStart.y);
  });
- map.on("mousemove",event=>{
-  if(dragStart)updateSelectionBox(dragStart.x,dragStart.y,event.point.x,event.point.y);
- });
+ document.addEventListener("mousemove",updateAreaDrag);
  document.addEventListener("mouseup",finishAreaSelection);
  map.on("click",onMeasureClick);
 }
 function finishAreaSelection(event){
  if(!dragStart)return;
- const start=dragStart;dragStart=null;
- const rect=map.getCanvasContainer().getBoundingClientRect();
- const endX=Math.max(0,Math.min(rect.width,event.clientX-rect.left));
- const endY=Math.max(0,Math.min(rect.height,event.clientY-rect.top));
+ const start=dragStart;
+ const end=mapPointFromMouseEvent(event);
+ dragStart=null;
  if(restoreDragPan)map.dragPan.enable();
  restoreDragPan=false;
  if(selectionBox)selectionBox.hidden=true;
  areaSelectMode=false;
  map.getCanvas().style.cursor=measureMode?"crosshair":"";
- if(Math.abs(endX-start.x)<8||Math.abs(endY-start.y)<8){updateAreaTools();return;}
- const left=Math.min(start.x,endX),right=Math.max(start.x,endX);
- const top=Math.min(start.y,endY),bottom=Math.max(start.y,endY);
+ if(Math.abs(end.x-start.x)<8||Math.abs(end.y-start.y)<8){updateAreaTools();return;}
+ const left=Math.min(start.x,end.x),right=Math.max(start.x,end.x);
+ const top=Math.min(start.y,end.y),bottom=Math.max(start.y,end.y);
  const ring=[
   map.unproject([left,top]),map.unproject([right,top]),
   map.unproject([right,bottom]),map.unproject([left,bottom])
