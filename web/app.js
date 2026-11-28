@@ -38,7 +38,7 @@ function addDataLayers(){
  for(const [kind,color] of [["wifi","#168477"],["bluetooth","#c17a27"]]){
   const id="signals-"+kind;
   if(map.getLayer(id))map.removeLayer(id);
-  map.addLayer({id,type:"circle",source:"signals",filter:["==",["get","kind"],kind],paint:{
+  map.addLayer({id,type:"circle",source:"signals",filter:["==",["get","kind"],kind],minzoom:9,paint:{
    "circle-radius":["interpolate",["linear"],["zoom"],2,3,12,7,17,10],
    "circle-color":color,"circle-opacity":0.84,"circle-stroke-width":1.5,"circle-stroke-color":"#fffaf4"
   }});
