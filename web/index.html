@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#f4f1f9">
+  <meta name="theme-color" content="#faf5f0">
   <title>Neo View — просмотрщик NeoStumbler</title>
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
@@ -13,12 +13,12 @@
 <body>
 <header class="topbar">
   <a class="brand" href="#" aria-label="Neo View"><span class="brand-mark"><span class="material-icons-round">cell_tower</span></span><span class="brand-copy">neo<span>view</span><small>ЛОКАЛЬНЫЙ АТЛАС СИГНАЛОВ</small></span></a>
-  <div class="top-actions"><span id="storageStatus" class="privacy"><i></i> Данные хранятся на устройстве</span><button id="themeBtn" class="icon-btn" title="Переключить тему" aria-label="Переключить тему"><span class="material-icons-round">dark_mode</span></button></div>
+  <div class="top-actions"><span id="storageStatus" class="privacy"><i></i> Данные хранятся на устройстве</span><button id="themeBtn" class="icon-btn" title="Сменить тему" aria-label="Сменить тему"><span class="material-icons-round">light_mode</span></button></div>
 </header>
 <main class="layout">
   <aside class="sidebar">
     <section class="section-block">
-      <div class="section-title"><span>ВАШИ ДАННЫЕ</span><span class="section-number">01</span></div>
+      <div class="section-title"><span>Ваши данные</span><span class="section-number">01</span></div>
       <label class="dropzone" id="dropzone">
         <input id="fileInput" type="file" accept=".zip,.csv,.db,.sqlite,.sqlite3" multiple hidden>
         <span class="upload-icon material-icons-round">add_location_alt</span>
@@ -28,14 +28,14 @@
       <div id="importStatus" class="status-line">Файлы обрабатываются локально на вашем ПК.</div>
     </section>
     <section class="section-block">
-      <div class="section-title"><span>СЛОИ НА КАРТЕ</span><span class="section-number">02</span></div>
+      <div class="section-title"><span>Слои на карте</span><span class="section-number">02</span></div>
       <label class="layer"><input type="checkbox" id="cellsToggle" checked><span class="dot cell"></span><span>Сотовые вышки</span><strong id="cellsCount">0</strong></label>
       <label class="layer"><input type="checkbox" id="wifiToggle" checked><span class="dot wifi"></span><span>Wi-Fi сети</span><strong id="wifiCount">0</strong></label>
       <label class="layer"><input type="checkbox" id="btToggle" checked><span class="dot bt"></span><span>Bluetooth</span><strong id="btCount">0</strong></label>
       <label class="layer"><input type="checkbox" id="heatToggle"><span class="dot heat"></span><span>Тепловая карта</span></label>
     </section>
     <section class="section-block area-tools-section">
-      <div class="section-title"><span>ИНСТРУМЕНТЫ ОБЛАСТИ</span><span class="section-number">03</span></div>
+      <div class="section-title"><span>Инструменты области</span><span class="section-number">03</span></div>
       <button id="areaSelectBtn" class="tool-btn area-select-btn" aria-pressed="false">
         <span class="material-icons-round">crop_free</span><span>Выделить прямоугольник</span>
       </button>
@@ -53,7 +53,7 @@
       </div>
     </section>
     <section class="section-block map-measure-section">
-      <div class="section-title"><span>ИНСТРУМЕНТЫ КАРТЫ</span><span class="section-number">04</span></div>
+      <div class="section-title"><span>Инструменты карты</span><span class="section-number">04</span></div>
       <button id="measureBtn" class="tool-btn secondary measure-btn" aria-pressed="false">
         <span class="material-icons-round">straighten</span><span>Измерить расстояние</span>
       </button>
@@ -63,7 +63,7 @@
       </div>
     </section>
     <section class="section-block">
-      <div class="section-title"><span>КАРТОГРАФИЯ</span><span class="section-number">05</span></div>
+      <div class="section-title"><span>Картография</span><span class="section-number">05</span></div>
       <label class="field-label" for="mapStyle">Источник и стиль карты</label>
       <div class="select-wrap"><span class="material-icons-round">layers</span><select id="mapStyle" class="select">
         <optgroup label="OpenFreeMap — векторные карты">
@@ -88,7 +88,7 @@
       <p class="hint">Переключатель включает CARTO Dark Matter. При выключении вернётся выбранная выше карта.</p>
     </section>
     <section class="section-block history-section">
-      <div class="section-title"><span>ИСТОРИЯ ИМПОРТА</span><button id="clearHistory" class="text-btn">Очистить</button></div>
+      <div class="section-title"><span>История импорта</span><button id="clearHistory" class="text-btn">Очистить</button></div>
       <div id="historyList" class="history-list"><div class="empty-small">Пока нет импортов</div></div>
     </section>
     <footer><span>NEO VIEW <b>0.3.0</b></span><span>MIT · Локальная обработка</span></footer>
