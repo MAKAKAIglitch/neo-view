@@ -88,7 +88,7 @@ function setupAreaSelection(){
 function finishAreaSelection(event){
  if(!dragStart)return;
  const start=dragStart;dragStart=null;
- const rect=map.getContainer().getBoundingClientRect();
+ const rect=map.getCanvasContainer().getBoundingClientRect();
  const endX=Math.max(0,Math.min(rect.width,event.clientX-rect.left));
  const endY=Math.max(0,Math.min(rect.height,event.clientY-rect.top));
  if(restoreDragPan)map.dragPan.enable();
