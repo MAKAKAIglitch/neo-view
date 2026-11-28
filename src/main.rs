@@ -79,6 +79,8 @@ struct BulkRecordRequest {
     ids: Vec<String>,
     #[serde(default)]
     batch_id: Option<String>,
+    #[serde(default)]
+    polygon: Option<Vec<[f64; 2]>>,
 }
 
 #[derive(Serialize)]
@@ -98,6 +100,27 @@ fn database_path() -> anyhow::Result<PathBuf> {
     let data_dir = root.join("data");
     std::fs::create_dir_all(&data_dir)?;
     Ok(data_dir.join("neo-view.sqlite3"))
+}
+
+fn point_in_polygon(longitude: f64, latitude: f64, ring: &[[f64; 2]]) -> bool {
+    let mut inside = false;
+    let mut previous = ring.len() - 1;
+
+    for current in 0..ring.len() {
+        let xi = ring[current][0];
+        let yi = ring[current][1];
+        let xj = ring[previous][0];
+        let yj = ring[previous][1];
+
+        let crosses = (yi > latitude) != (yj > latitude)
+            && longitude < (xj - xi) * (latitude - yi) / (yj - yi) + xi;
+        if crosses {
+            inside = !inside;
+        }
+        previous = current;
+    }
+
+    inside
 }
 
 fn initialize_database(connection: &Connection) -> anyhow::Result<()> {
@@ -350,10 +373,60 @@ async fn bulk_delete_records(
     State(state): State<AppState>,
     Json(payload): Json<BulkRecordRequest>,
 ) -> ApiResult<Json<BulkRecordResponse>> {
-    if payload.ids.is_empty() {
+    let ids = if let Some(polygon) = payload.polygon {
+        if polygon.len() < 4
+            || polygon.len() > 10_000
+            || polygon.first() != polygon.last()
+            || polygon.iter().any(|point| {
+                !point[0].is_finite()
+                    || !point[1].is_finite()
+                    || !(-180.0..=180.0).contains(&point[0])
+                    || !(-90.0..=90.0).contains(&point[1])
+            })
+        {
+            return Err(api_error(StatusCode::BAD_REQUEST, "Invalid area polygon"));
+        }
+
+        let mut selected = Vec::new();
+        {
+            let mut statement = state
+                .db
+                .lock()
+                .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Database lock failed"))?
+                .prepare("SELECT id, longitude, latitude FROM records WHERE deleted = 0")
+                .map_err(internal_error)?;
+            let rows = statement
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, f64>(1)?,
+                        row.get::<_, f64>(2)?,
+                    ))
+                })
+                .map_err(internal_error)?;
+
+            for row in rows {
+                let (id, longitude, latitude) = row.map_err(internal_error)?;
+                if point_in_polygon(longitude, latitude, &polygon) {
+                    selected.push(id);
+                    if selected.len() > 100_000 {
+                        return Err(api_error(
+                            StatusCode::PAYLOAD_TOO_LARGE,
+                            "At most 100,000 records can be changed at once",
+                        ));
+                    }
+                }
+            }
+        }
+        selected
+    } else {
+        payload.ids
+    };
+
+    if ids.is_empty() {
         return Err(api_error(StatusCode::BAD_REQUEST, "No records were selected"));
     }
-    if payload.ids.len() > 100_000 {
+    if ids.len() > 100_000 {
         return Err(api_error(StatusCode::PAYLOAD_TOO_LARGE, "At most 100,000 records can be changed at once"));
     }
 
@@ -362,7 +435,7 @@ async fn bulk_delete_records(
     let now = Utc::now().to_rfc3339();
     let batch_id = Uuid::new_v4().to_string();
     let mut affected = 0usize;
-    let ids: HashSet<String> = payload.ids.into_iter().collect();
+    let ids: HashSet<String> = ids.into_iter().collect();
 
     for id in ids {
         let row: Option<(String, String)> = transaction
