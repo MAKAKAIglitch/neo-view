@@ -1,23 +1,82 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#11111b"><title>Neo View — local signal atlas</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f4eee6">
+  <title>Neo View — просмотрщик NeoStumbler</title>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<header class="topbar"><a class="brand" href="#"><span class="brand-mark">N</span><span>neo<span class="muted">view</span><small>LOCAL SIGNAL ATLAS</small></span></a><div class="top-actions"><span id="storageStatus" class="privacy"><i></i> Stored on this device</span><button id="themeBtn" class="icon-btn" title="Toggle theme">◐</button></div></header>
+<header class="topbar">
+  <a class="brand" href="#" aria-label="Neo View"><span class="brand-mark"><span class="material-icons-round">cell_tower</span></span><span class="brand-copy">neo<span>view</span><small>ЛОКАЛЬНЫЙ АТЛАС СИГНАЛОВ</small></span></a>
+  <div class="top-actions"><span id="storageStatus" class="privacy"><i></i> Данные хранятся на устройстве</span><button id="themeBtn" class="icon-btn" title="Переключить тему" aria-label="Переключить тему"><span class="material-icons-round">dark_mode</span></button></div>
+</header>
 <main class="layout">
-<aside class="sidebar">
-  <section class="import-card"><div class="section-title">YOUR DATA <span class="muted">01</span></div><label class="dropzone" id="dropzone"><input id="fileInput" type="file" accept=".zip,.csv,.db,.sqlite,.sqlite3" multiple hidden><span class="upload-icon">↑</span><b>Import NeoStumbler export</b><small>Drop ZIP / CSV / SQLite here or <u>browse files</u></small></label><div id="importStatus" class="status-line">Files are processed locally in your browser.</div></section>
-  <section><div class="section-title">LAYERS <span class="muted">02</span></div><label class="layer"><input type="checkbox" id="cellsToggle" checked><span class="dot cell"></span><span>Cell towers</span><strong id="cellsCount">0</strong></label><label class="layer"><input type="checkbox" id="wifiToggle" checked><span class="dot wifi"></span><span>Wi-Fi</span><strong id="wifiCount">0</strong></label><label class="layer"><input type="checkbox" id="btToggle" checked><span class="dot bt"></span><span>Bluetooth</span><strong id="btCount">0</strong></label><label class="layer"><input type="checkbox" id="heatToggle"><span class="dot heat"></span><span>Report density</span></label></section>
-  <section><div class="section-title">MAP STYLE <span class="muted">03</span></div><select id="mapStyle" class="select"><option value="dark">Dark</option><option value="osm">OpenStreetMap</option><option value="voyager">Voyager</option><option value="light">Light</option></select></section>
-  <section class="history-section"><div class="section-title">IMPORT HISTORY <button id="clearHistory" class="text-btn">Clear</button></div><div id="historyList" class="history-list"><div class="empty-small">No imports yet</div></div></section>
-  <footer><span>NEO VIEW <b>0.1.0</b></span><span>Privacy-first · Open source</span></footer>
-</aside>
-<section class="workspace"><div class="map-toolbar"><div><b id="mapHeading">Signal map</b><small id="mapSubheading">Import an export to explore your data</small></div><div class="map-tools"><input id="searchInput" class="search" placeholder="Search tower, BSSID, MCC/MNC…"><button id="fitBtn" class="tool-btn">⌖ Fit data</button></div></div><div id="map"></div><div class="map-legend"><span><i class="legend-cell"></i>Cell</span><span><i class="legend-wifi"></i>Wi-Fi</span><span><i class="legend-bt"></i>Bluetooth</span></div><div class="bottom-panel"><div class="panel-head"><div><b>Records</b><small id="recordsSummary">0 records loaded</small></div><button id="exportBtn" class="tool-btn" disabled>Export filtered CSV ↓</button></div><div class="table-wrap"><table><thead><tr><th>TYPE</th><th>IDENTIFIER</th><th>LOCATION</th><th>OBSERVED</th><th></th></tr></thead><tbody id="recordsBody"><tr><td colspan="5" class="empty-row">Import a NeoStumbler export to see records here.</td></tr></tbody></table></div></div></section>
-<aside class="details" id="details"><div class="details-empty"><span>◎</span><b>Explore your map</b><p>Select a marker or a record to inspect its details.</p></div></aside>
+  <aside class="sidebar">
+    <section class="section-block">
+      <div class="section-title"><span>ВАШИ ДАННЫЕ</span><span class="section-number">01</span></div>
+      <label class="dropzone" id="dropzone">
+        <input id="fileInput" type="file" accept=".zip,.csv,.db,.sqlite,.sqlite3" multiple hidden>
+        <span class="upload-icon material-icons-round">add_location_alt</span>
+        <b>Импорт экспорта</b>
+        <small>Перетащите ZIP / CSV / SQLite<br>или <u>выберите файлы</u></small>
+      </label>
+      <div id="importStatus" class="status-line">Файлы обрабатываются локально на вашем ПК.</div>
+    </section>
+    <section class="section-block">
+      <div class="section-title"><span>СЛОИ НА КАРТЕ</span><span class="section-number">02</span></div>
+      <label class="layer"><input type="checkbox" id="cellsToggle" checked><span class="dot cell"></span><span>Сотовые вышки</span><strong id="cellsCount">0</strong></label>
+      <label class="layer"><input type="checkbox" id="wifiToggle" checked><span class="dot wifi"></span><span>Wi-Fi сети</span><strong id="wifiCount">0</strong></label>
+      <label class="layer"><input type="checkbox" id="btToggle" checked><span class="dot bt"></span><span>Bluetooth</span><strong id="btCount">0</strong></label>
+      <label class="layer"><input type="checkbox" id="heatToggle"><span class="dot heat"></span><span>Тепловая карта</span></label>
+    </section>
+    <section class="section-block">
+      <div class="section-title"><span>КАРТОГРАФИЯ</span><span class="section-number">03</span></div>
+      <label class="field-label" for="mapStyle">Источник и стиль карты</label>
+      <div class="select-wrap"><span class="material-icons-round">layers</span><select id="mapStyle" class="select">
+        <optgroup label="OpenFreeMap — векторные карты">
+          <option value="ofm-liberty">OpenFreeMap Liberty</option>
+          <option value="ofm-bright">OpenFreeMap Bright</option>
+          <option value="ofm-positron">OpenFreeMap Positron</option>
+        </optgroup>
+        <optgroup label="OpenStreetMap">
+          <option value="osm">OpenStreetMap</option>
+        </optgroup>
+        <optgroup label="CARTO">
+          <option value="carto-dark">CARTO Dark Matter</option>
+          <option value="carto-light">CARTO Positron</option>
+          <option value="carto-voyager">CARTO Voyager</option>
+        </optgroup>
+      </select><span class="material-icons-round chevron">expand_more</span></div>
+      <p class="hint">OpenFreeMap работает без API-ключа. Выбранная карта загружается из сети.</p>
+    </section>
+    <section class="section-block history-section">
+      <div class="section-title"><span>ИСТОРИЯ ИМПОРТА</span><button id="clearHistory" class="text-btn">Очистить</button></div>
+      <div id="historyList" class="history-list"><div class="empty-small">Пока нет импортов</div></div>
+    </section>
+    <footer><span>NEO VIEW <b>0.2.0</b></span><span>MIT · Локальная обработка</span></footer>
+  </aside>
+  <section class="workspace">
+    <div class="map-toolbar">
+      <div class="map-heading"><b>Карта сигналов</b><small id="mapSubheading">Импортируйте экспорт NeoStumbler, чтобы начать</small></div>
+      <div class="map-tools"><div class="search-wrap"><span class="material-icons-round">search</span><input id="searchInput" class="search" placeholder="Поиск вышки, BSSID, MCC/MNC…"></div><button id="fitBtn" class="tool-btn"><span class="material-icons-round">filter_center_focus</span><span>Показать всё</span></button></div>
+    </div>
+    <div id="map"></div>
+    <div class="map-legend"><span><i class="legend-cell"></i>Соты</span><span><i class="legend-wifi"></i>Wi-Fi</span><span><i class="legend-bt"></i>Bluetooth</span></div>
+    <div id="mapError" class="map-error" hidden>Не удалось загрузить карту. Проверьте подключение и выберите другой источник.</div>
+    <div class="bottom-panel">
+      <div class="panel-head"><div><b>Записи</b><small id="recordsSummary">Загружено: 0</small></div><button id="exportBtn" class="tool-btn secondary" disabled><span class="material-icons-round">download</span><span>Экспорт CSV</span></button></div>
+      <div class="table-wrap"><table><thead><tr><th>ТИП</th><th>ИДЕНТИФИКАТОР</th><th>КООРДИНАТЫ</th><th>ВРЕМЯ</th><th></th></tr></thead><tbody id="recordsBody"><tr><td colspan="5" class="empty-row">Импортируйте экспорт, чтобы увидеть записи.</td></tr></tbody></table></div>
+    </div>
+  </section>
+  <aside class="details" id="details"><div class="details-empty"><span class="material-icons-round">travel_explore</span><b>Исследуйте карту</b><p>Выберите маркер или запись, чтобы посмотреть подробности.</p></div></aside>
 </main>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script><script src="app.js"></script>
+<script src="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
+<script src="app.js"></script>
 </body></html>
