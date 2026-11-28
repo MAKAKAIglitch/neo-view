@@ -2,7 +2,7 @@ import * as maplibregl from "https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-
 /* Neo View 0.3.0 — MapLibre UI with Rust API and local SQLite persistence. */
 (() => {
 "use strict";
-let map,records=[],selected=null,currentStyle="ofm-liberty",darkMap=false,mapReady=false,areaSelectMode=false,areaSelection=null,areaSelectionIds=[],lastAreaDeletedIds=[],selectionBox=null,dragStart=null,restoreDragPan=false,measureMode=false,measurementPoints=[];
+let map,records=[],selected=null,currentStyle="ofm-liberty",darkMap=false,mapReady=false,areaSelectMode=false,areaSelection=null,areaSelectionIds=[],lastAreaDeletedBatchId=null;selectionBox=null,dragStart=null,restoreDragPan=false,measureMode=false,measurementPoints=[];
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(url,options={}){const response=await fetch(url,options);if(!response.ok)throw Error((await response.text())||("HTTP "+response.status));if(response.status===204)return null;return response.json();}
@@ -47,7 +47,7 @@ function updateAreaTools(){
  $("exportAreaBtn").disabled=count===0;
  $("exportAreaGeoJsonBtn").disabled=count===0;
  $("deleteAreaBtn").disabled=count===0||tooMany;
- $("restoreAreaBtn").disabled=lastAreaDeletedIds.length===0;
+ $("restoreAreaBtn").disabled=!lastAreaDeletedBatchId;
  $("clearAreaBtn").disabled=!areaSelection&&!areaSelectMode;
 }
 function syncAreaLayer(){
@@ -208,7 +208,8 @@ async function renderHistory(){
  const events=data.events.filter(event=>event.action!=="imported").map(event=>{
   const label=event.action==="deleted"?"УДАЛЕНО":"ВОССТАНОВЛЕНО";
   const restore=event.action==="deleted"&&event.record_id?'<button class="restore-btn" data-restore="'+esc(event.record_id)+'">Восстановить</button>':"";
-  return '<div class="history-item"><b>'+label+'</b><small>'+esc(new Date(event.created_at).toLocaleString("ru-RU"))+'</small><div>'+esc(event.details)+'</div>'+restore+'</div>';
+  const details=event.details.replace(/^area-batch:[^ ]+ \\| /,"");
+  return '<div class="history-item"><b>'+label+'</b><small>'+esc(new Date(event.created_at).toLocaleString("ru-RU"))+'</small><div>'+esc(details)+'</div>'+restore+'</div>';
  });
  $("historyList").innerHTML=[...imports,...events].join("")||'<div class="empty-small">Пока нет импортов</div>';
  document.querySelectorAll("[data-restore]").forEach(button=>button.addEventListener("click",()=>restoreRecord(button.dataset.restore)));
@@ -224,7 +225,7 @@ async function restoreRecord(id){
 }
 async function clearAll(){
  if(!confirm("Удалить все импортированные наборы, записи и историю с этого ПК?"))return;
- try{await api("/api/imports",{method:"DELETE"});records=[];selected=null;lastAreaDeletedIds=[];areaSelection=null;areaSelectionIds=[];syncAreaLayer();await refreshRecords();await renderHistory();updateAreaTools();$("details").innerHTML='<div class="details-empty"><b>Исследуйте карту</b></div>';setStatus("Локальная история очищена.");}
+ try{await api("/api/imports",{method:"DELETE"});records=[];selected=null;lastAreaDeletedBatchId=null;localStorage.removeItem("neo-view-last-area-batch");areaSelection=null;areaSelectionIds=[];syncAreaLayer();await refreshRecords();await renderHistory();updateAreaTools();$("details").innerHTML='<div class="details-empty"><b>Исследуйте карту</b></div>';setStatus("Локальная история очищена.");}
  catch(error){setStatus(error.message,true);}
 }
 function downloadRecordsCSV(rows,filename){
@@ -257,19 +258,21 @@ function exportAreaGeoJSON(){
 }
 async function deleteAreaRecords(){
  const ids=[...areaSelectionIds];if(!ids.length)return;
- if(!confirm("Удалить "+ids.length.toLocaleString("ru-RU")+" записей внутри выделенной области? Их можно будет восстановить."))return;
+ if(!confirm("Удалить "+ids.length.toLocaleString("ru-RU")+" записей внутри выделенной области? Их можно будет восстановить даже после перезагрузки страницы."))return;
  try{
   const result=await api("/api/records/bulk-delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ids})});
-  lastAreaDeletedIds=ids;
+  lastAreaDeletedBatchId=result.batch_id||null;
+  if(lastAreaDeletedBatchId)localStorage.setItem("neo-view-last-area-batch",lastAreaDeletedBatchId);
+  else localStorage.removeItem("neo-view-last-area-batch");
   await refreshRecords();await renderHistory();
-  setStatus("Удалено "+result.affected.toLocaleString("ru-RU")+" записей из области. Их можно восстановить кнопкой «Восстановить».",false);
+  setStatus("Удалено "+result.affected.toLocaleString("ru-RU")+" записей из области. Последнюю групповую операцию можно восстановить.",false);
  }catch(error){setStatus(error.message,true);}
 }
 async function restoreAreaRecords(){
- const ids=[...lastAreaDeletedIds];if(!ids.length)return;
+ const batchId=lastAreaDeletedBatchId;if(!batchId)return;
  try{
-  const result=await api("/api/records/bulk-restore",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ids})});
-  lastAreaDeletedIds=[];
+  const result=await api("/api/records/bulk-restore",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({batch_id:batchId})});
+  lastAreaDeletedBatchId=null;localStorage.removeItem("neo-view-last-area-batch");
   await refreshRecords();await renderHistory();
   setStatus("Восстановлено "+result.affected.toLocaleString("ru-RU")+" записей.",false);
  }catch(error){setStatus(error.message,true);}
@@ -278,6 +281,7 @@ $("fileInput").addEventListener("change",e=>{importFiles(e.target.files);e.targe
 (async()=>{
  try{
   if(localStorage.getItem("neo-view-theme")==="dark"){document.body.classList.add("dark");$("themeBtn").innerHTML='<span class="material-icons-round">light_mode</span>';}
+  lastAreaDeletedBatchId=localStorage.getItem("neo-view-last-area-batch")||null;
   const savedStyle=localStorage.getItem("neo-view-map-style");if(savedStyle&&styles[savedStyle]&&savedStyle!=="carto-dark")currentStyle=savedStyle;
   const savedDarkMap=localStorage.getItem("neo-view-dark-map");darkMap=savedDarkMap===null?savedStyle==="carto-dark":savedDarkMap==="true";
   $("mapStyle").value=currentStyle;$("darkMapToggle").checked=darkMap;
