@@ -45,6 +45,7 @@ function updateAreaTools(){
  $("areaSelectBtn").setAttribute("aria-pressed",String(areaSelectMode));
  $("areaSelectBtn").innerHTML='<span class="material-icons-round">'+(areaSelectMode?"close":"crop_free")+'</span><span>'+(areaSelectMode?"Отменить выбор":"Выделить прямоугольник")+'</span>';
  $("exportAreaBtn").disabled=count===0;
+ $("exportAreaGeoJsonBtn").disabled=count===0;
  $("deleteAreaBtn").disabled=count===0;
  $("restoreAreaBtn").disabled=lastAreaDeletedIds.length===0;
  $("clearAreaBtn").disabled=!areaSelection&&!areaSelectMode;
@@ -124,7 +125,7 @@ function clearAreaSelection(){
  areaSelection=null;areaSelectionIds=[];
  syncAreaLayer();updateAreaTools();
 }
-function cursorOn(){map.getCanvas().style.cursor="pointer";}function cursorOff(){map.getCanvas().style.cursor="";}
+function cursorOn(){map.getCanvas().style.cursor=areaSelectMode?"crosshair":"pointer";}function cursorOff(){map.getCanvas().style.cursor=areaSelectMode?"crosshair":"";}
 function onMapClick(e){const f=e.features?.[0];if(!f)return;const r=records.find(x=>x.id===f.properties.id);if(!r)return;showDetails(r);new maplibregl.Popup({closeButton:true,offset:12}).setLngLat(e.lngLat).setHTML("<b>"+esc(r.kind==="cell"?"Сотовая вышка":r.kind==="wifi"?"Wi-Fi":"Bluetooth")+"</b><br>"+esc(r.identifier)).addTo(map);}
 function applyMapStyle(){if(!map)return;const style=styles[darkMap?"carto-dark":currentStyle];$("mapError").hidden=true;map.setStyle(style.style||style.url);}
 function setDarkMap(enabled){darkMap=Boolean(enabled);$("darkMapToggle").checked=darkMap;localStorage.setItem("neo-view-dark-map",darkMap?"true":"false");applyMapStyle();}
@@ -166,7 +167,7 @@ async function restoreRecord(id){
 }
 async function clearAll(){
  if(!confirm("Удалить все импортированные наборы, записи и историю с этого ПК?"))return;
- try{await api("/api/imports",{method:"DELETE"});records=[];selected=null;await refreshRecords();await renderHistory();$("details").innerHTML='<div class="details-empty"><b>Исследуйте карту</b></div>';setStatus("Локальная история очищена.");}
+ try{await api("/api/imports",{method:"DELETE"});records=[];selected=null;lastAreaDeletedIds=[];areaSelection=null;areaSelectionIds=[];syncAreaLayer();await refreshRecords();await renderHistory();updateAreaTools();$("details").innerHTML='<div class="details-empty"><b>Исследуйте карту</b></div>';setStatus("Локальная история очищена.");}
  catch(error){setStatus(error.message,true);}
 }
 function downloadRecordsCSV(rows,filename){
@@ -183,6 +184,19 @@ function exportAreaCSV(){
  const selected=new Set(areaSelectionIds);
  const rows=records.filter(record=>selected.has(record.id)&&!record.deleted);
  downloadRecordsCSV(rows,"neo-view-area.csv");
+}
+function exportAreaGeoJSON(){
+ const selected=new Set(areaSelectionIds);
+ const features=records.filter(record=>selected.has(record.id)&&!record.deleted).map(record=>({
+  type:"Feature",id:record.id,
+  geometry:{type:"Point",coordinates:[record.lon,record.lat]},
+  properties:{...((record.properties&&typeof record.properties==="object"&&!Array.isArray(record.properties))?record.properties:{}),kind:record.kind,identifier:record.identifier,observed:record.observed,source:record.source}
+ }));
+ if(!features.length)return;
+ const content=JSON.stringify({type:"FeatureCollection",name:"Neo View area export",features},null,2);
+ const url=URL.createObjectURL(new Blob([content],{type:"application/geo+json;charset=utf-8"}));
+ const link=document.createElement("a");link.href=url;link.download="neo-view-area.geojson";
+ document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 async function deleteAreaRecords(){
  const ids=[...areaSelectionIds];if(!ids.length)return;
@@ -203,7 +217,7 @@ async function restoreAreaRecords(){
   setStatus("Восстановлено "+result.affected.toLocaleString("ru-RU")+" записей.",false);
  }catch(error){setStatus(error.message,true);}
 }
-$("fileInput").addEventListener("change",e=>{importFiles(e.target.files);e.target.value="";});$("areaSelectBtn").addEventListener("click",toggleAreaSelect);$("exportAreaBtn").addEventListener("click",exportAreaCSV);$("deleteAreaBtn").addEventListener("click",deleteAreaRecords);$("restoreAreaBtn").addEventListener("click",restoreAreaRecords);$("clearAreaBtn").addEventListener("click",clearAreaSelection);const dz=$("dropzone");dz.addEventListener("dragover",e=>{e.preventDefault();dz.classList.add("drag")});dz.addEventListener("dragleave",()=>dz.classList.remove("drag"));dz.addEventListener("drop",e=>{e.preventDefault();dz.classList.remove("drag");importFiles(e.dataTransfer.files)});["cells","wifi","bt"].forEach(x=>$(x+"Toggle").addEventListener("change",render));$("searchInput").addEventListener("input",render);$("mapStyle").addEventListener("change",e=>setMapStyle(e.target.value));$("darkMapToggle").addEventListener("change",e=>setDarkMap(e.target.checked));$("heatToggle").addEventListener("change",render);$("fitBtn").onclick=()=>{const pts=filtered();if(pts.length){const bounds=new maplibregl.LngLatBounds();pts.forEach(r=>bounds.extend([r.lon,r.lat]));map.fitBounds(bounds,{padding:55,maxZoom:14,duration:1000});}};$("exportBtn").onclick=exportCSV;$("clearHistory").onclick=clearAll;$("themeBtn").onclick=()=>{document.body.classList.toggle("dark");const dark=document.body.classList.contains("dark");localStorage.setItem("neo-view-theme",dark?"dark":"light");$("themeBtn").innerHTML='<span class="material-icons-round">'+(dark?"light_mode":"dark_mode")+'</span>';};
+$("fileInput").addEventListener("change",e=>{importFiles(e.target.files);e.target.value="";});$("areaSelectBtn").addEventListener("click",toggleAreaSelect);$("exportAreaBtn").addEventListener("click",exportAreaCSV);$("exportAreaGeoJsonBtn").addEventListener("click",exportAreaGeoJSON);$("deleteAreaBtn").addEventListener("click",deleteAreaRecords);$("restoreAreaBtn").addEventListener("click",restoreAreaRecords);$("clearAreaBtn").addEventListener("click",clearAreaSelection);const dz=$("dropzone");dz.addEventListener("dragover",e=>{e.preventDefault();dz.classList.add("drag")});dz.addEventListener("dragleave",()=>dz.classList.remove("drag"));dz.addEventListener("drop",e=>{e.preventDefault();dz.classList.remove("drag");importFiles(e.dataTransfer.files)});["cells","wifi","bt"].forEach(x=>$(x+"Toggle").addEventListener("change",render));$("searchInput").addEventListener("input",render);$("mapStyle").addEventListener("change",e=>setMapStyle(e.target.value));$("darkMapToggle").addEventListener("change",e=>setDarkMap(e.target.checked));$("heatToggle").addEventListener("change",render);$("fitBtn").onclick=()=>{const pts=filtered();if(pts.length){const bounds=new maplibregl.LngLatBounds();pts.forEach(r=>bounds.extend([r.lon,r.lat]));map.fitBounds(bounds,{padding:55,maxZoom:14,duration:1000});}};$("exportBtn").onclick=exportCSV;$("clearHistory").onclick=clearAll;$("themeBtn").onclick=()=>{document.body.classList.toggle("dark");const dark=document.body.classList.contains("dark");localStorage.setItem("neo-view-theme",dark?"dark":"light");$("themeBtn").innerHTML='<span class="material-icons-round">'+(dark?"light_mode":"dark_mode")+'</span>';};
 (async()=>{
  try{
   if(localStorage.getItem("neo-view-theme")==="dark"){document.body.classList.add("dark");$("themeBtn").innerHTML='<span class="material-icons-round">light_mode</span>';}
