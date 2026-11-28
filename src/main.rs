@@ -373,7 +373,7 @@ async fn bulk_delete_records(
     State(state): State<AppState>,
     Json(payload): Json<BulkRecordRequest>,
 ) -> ApiResult<Json<BulkRecordResponse>> {
-    let ids = if let Some(polygon) = payload.polygon {
+    if let Some(polygon) = payload.polygon.as_ref() {
         if polygon.len() < 4
             || polygon.len() > 10_000
             || polygon.first() != polygon.last()
@@ -386,14 +386,14 @@ async fn bulk_delete_records(
         {
             return Err(api_error(StatusCode::BAD_REQUEST, "Invalid area polygon"));
         }
+    }
 
+    let mut db = state.db.lock().map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Database lock failed"))?;
+    let transaction = db.transaction().map_err(internal_error)?;
+    let ids = if let Some(polygon) = payload.polygon {
         let mut selected = Vec::new();
         {
-            let db = state
-                .db
-                .lock()
-                .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Database lock failed"))?;
-            let mut statement = db
+            let mut statement = transaction
                 .prepare("SELECT id, longitude, latitude FROM records WHERE deleted = 0")
                 .map_err(internal_error)?;
             let rows = statement
@@ -431,8 +431,6 @@ async fn bulk_delete_records(
         return Err(api_error(StatusCode::PAYLOAD_TOO_LARGE, "At most 100,000 records can be changed at once"));
     }
 
-    let mut db = state.db.lock().map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Database lock failed"))?;
-    let transaction = db.transaction().map_err(internal_error)?;
     let now = Utc::now().to_rfc3339();
     let batch_id = Uuid::new_v4().to_string();
     let mut affected = 0usize;
