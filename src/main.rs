@@ -349,7 +349,7 @@ async fn bulk_delete_records(
     if payload.ids.is_empty() {
         return Err(api_error(StatusCode::BAD_REQUEST, "No records were selected"));
     }
-    if payload.ids.len() > 10_000 {
+    if payload.ids.len() > 100_000 {
         return Err(api_error(StatusCode::PAYLOAD_TOO_LARGE, "At most 10,000 records can be changed at once"));
     }
 
@@ -394,7 +394,7 @@ async fn bulk_restore_records(
     if payload.ids.is_empty() {
         return Err(api_error(StatusCode::BAD_REQUEST, "No records were selected"));
     }
-    if payload.ids.len() > 10_000 {
+    if payload.ids.len() > 100_000 {
         return Err(api_error(StatusCode::PAYLOAD_TOO_LARGE, "At most 10,000 records can be changed at once"));
     }
 
