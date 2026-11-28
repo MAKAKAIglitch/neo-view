@@ -75,12 +75,16 @@ struct ImportResponse {
 
 #[derive(Deserialize)]
 struct BulkRecordRequest {
+    #[serde(default)]
     ids: Vec<String>,
+    #[serde(default)]
+    batch_id: Option<String>,
 }
 
 #[derive(Serialize)]
 struct BulkRecordResponse {
     affected: usize,
+    batch_id: Option<String>,
 }
 
 type ApiResult<T> = Result<T, (StatusCode, String)>;
@@ -353,11 +357,12 @@ async fn bulk_delete_records(
         return Err(api_error(StatusCode::PAYLOAD_TOO_LARGE, "At most 10,000 records can be changed at once"));
     }
 
-    let ids: HashSet<String> = payload.ids.into_iter().collect();
     let mut db = state.db.lock().map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Database lock failed"))?;
     let transaction = db.transaction().map_err(internal_error)?;
     let now = Utc::now().to_rfc3339();
+    let batch_id = Uuid::new_v4().to_string();
     let mut affected = 0usize;
+    let ids: HashSet<String> = payload.ids.into_iter().collect();
 
     for id in ids {
         let row: Option<(String, String)> = transaction
@@ -376,7 +381,7 @@ async fn bulk_delete_records(
             transaction
                 .execute(
                     "INSERT INTO history (import_id, record_id, action, created_at, details) VALUES (?1, ?2, 'deleted', ?3, ?4)",
-                    params![import_id, id, now, format!("Deleted {identifier} from area selection")],
+                    params![import_id, id, now, format!("area-batch:{batch_id} | Deleted {identifier} from area selection")],
                 )
                 .map_err(internal_error)?;
             affected += 1;
@@ -384,23 +389,43 @@ async fn bulk_delete_records(
     }
 
     transaction.commit().map_err(internal_error)?;
-    Ok(Json(BulkRecordResponse { affected }))
+    Ok(Json(BulkRecordResponse { affected, batch_id: Some(batch_id) }))
 }
 
 async fn bulk_restore_records(
     State(state): State<AppState>,
     Json(payload): Json<BulkRecordRequest>,
 ) -> ApiResult<Json<BulkRecordResponse>> {
-    if payload.ids.is_empty() {
-        return Err(api_error(StatusCode::BAD_REQUEST, "No records were selected"));
-    }
-    if payload.ids.len() > 100_000 {
-        return Err(api_error(StatusCode::PAYLOAD_TOO_LARGE, "At most 10,000 records can be changed at once"));
+    if payload.batch_id.is_none() && payload.ids.is_empty() {
+        return Err(api_error(StatusCode::BAD_REQUEST, "No records or deletion batch were supplied"));
     }
 
-    let ids: HashSet<String> = payload.ids.into_iter().collect();
     let mut db = state.db.lock().map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Database lock failed"))?;
     let transaction = db.transaction().map_err(internal_error)?;
+    let ids = if let Some(batch_id) = payload.batch_id {
+        let prefix = format!("area-batch:{batch_id} |");
+        let mut statement = transaction
+            .prepare("SELECT record_id FROM history WHERE action = 'deleted' AND record_id IS NOT NULL AND substr(details, 1, length(?1)) = ?1")
+            .map_err(internal_error)?;
+        let rows = statement
+            .query_map([prefix], |row| row.get::<_, String>(0))
+            .map_err(internal_error)?;
+        let mut batch_ids = Vec::new();
+        for row in rows {
+            batch_ids.push(row.map_err(internal_error)?);
+        }
+        batch_ids
+    } else {
+        payload.ids
+    };
+    if ids.is_empty() {
+        return Err(api_error(StatusCode::NOT_FOUND, "No deleted records were found for this operation"));
+    }
+    if ids.len() > 100_000 {
+        return Err(api_error(StatusCode::PAYLOAD_TOO_LARGE, "At most 100,000 records can be changed at once"));
+    }
+
+    let ids: HashSet<String> = ids.into_iter().collect();
     let now = Utc::now().to_rfc3339();
     let mut affected = 0usize;
 
@@ -429,7 +454,7 @@ async fn bulk_restore_records(
     }
 
     transaction.commit().map_err(internal_error)?;
-    Ok(Json(BulkRecordResponse { affected }))
+    Ok(Json(BulkRecordResponse { affected, batch_id: None }))
 }
 
 async fn delete_record(
