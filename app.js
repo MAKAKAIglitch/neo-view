@@ -1,3 +1,4 @@
+import * as maplibregl from "https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.mjs";
 /* Neo View 0.2.0 — local-first export viewer. Imported records stay in IndexedDB. */
 (() => {
 "use strict";
