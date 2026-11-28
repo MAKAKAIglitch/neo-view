@@ -41,12 +41,15 @@
       </button>
       <div id="areaSelectionInfo" class="area-selection-info">Перетащите мышью по карте, чтобы выбрать область.</div>
       <div class="area-actions">
-        <button id="exportAreaBtn" class="tool-btn secondary" disabled><span class="material-icons-round">download</span><span>Экспорт</span></button>
-        <button id="deleteAreaBtn" class="tool-btn danger" disabled><span class="material-icons-round">delete_sweep</span><span>Удалить</span></button>
+        <button id="exportAreaBtn" class="tool-btn secondary" disabled><span class="material-icons-round">download</span><span>CSV</span></button>
+        <button id="exportAreaGeoJsonBtn" class="tool-btn secondary" disabled><span class="material-icons-round">data_object</span><span>GeoJSON</span></button>
       </div>
       <div class="area-actions">
+        <button id="deleteAreaBtn" class="tool-btn danger" disabled><span class="material-icons-round">delete_sweep</span><span>Удалить</span></button>
         <button id="restoreAreaBtn" class="tool-btn secondary" disabled><span class="material-icons-round">restore</span><span>Восстановить</span></button>
-        <button id="clearAreaBtn" class="text-btn" disabled>Снять область</button>
+      </div>
+      <div class="area-actions single">
+        <button id="clearAreaBtn" class="text-btn" disabled>Снять выделение</button>
       </div>
     </section>
     <section class="section-block">
