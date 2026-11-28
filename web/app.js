@@ -20,13 +20,13 @@ function initMap(){if(!maplibregl||typeof maplibregl.Map!=="function"||typeof ma
 function featureCollection(){return {type:"FeatureCollection",features:filtered().map(r=>({type:"Feature",geometry:{type:"Point",coordinates:[r.lon,r.lat]},properties:{id:r.id,kind:r.kind,identifier:r.identifier}}))};}
 function cellFeatureCollection(){return {type:"FeatureCollection",features:filtered().filter(r=>r.kind==="cell").map(r=>({type:"Feature",geometry:{type:"Point",coordinates:[r.lon,r.lat]},properties:{id:r.id,kind:r.kind,identifier:r.identifier}}))};}
 function onCellClusterClick(event){
- const feature=event.features?.[0],clusterId=feature?.properties?.cluster_id;
- if(clusterId===undefined)return;
+ const feature=event.features?.[0],clusterId=Number(feature?.properties?.cluster_id);
+ if(!Number.isFinite(clusterId))return;
  const source=map.getSource("cells-clustered");
- source?.getClusterExpansionZoom(clusterId,(error,zoom)=>{
-  if(error)return;
-  map.easeTo({center:feature.geometry.coordinates,zoom,duration:450});
- });
+ if(!source||typeof source.getClusterExpansionZoom!=="function")return;
+ source.getClusterExpansionZoom(clusterId)
+  .then(zoom=>map.easeTo({center:feature.geometry.coordinates,zoom,duration:450}))
+  .catch(error=>console.warn("Could not expand cell cluster",error));
 }
 function addDataLayers(){
  if(!map)return;
