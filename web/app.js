@@ -2,7 +2,7 @@ import * as maplibregl from "https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-
 /* Neo View 0.3.0 — MapLibre UI with Rust API and local SQLite persistence. */
 (() => {
 "use strict";
-let map,records=[],selected=null,currentStyle="ofm-liberty",darkMap=false,mapReady=false;
+let map,records=[],selected=null,currentStyle="ofm-liberty",darkMap=false,mapReady=false,areaSelectMode=false,areaSelection=null,areaSelectionIds=[],lastAreaDeletedIds=[],selectionBox=null,dragStart=null,restoreDragPan=false;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(url,options={}){const response=await fetch(url,options);if(!response.ok)throw Error((await response.text())||("HTTP "+response.status));if(response.status===204)return null;return response.json();}
@@ -16,10 +16,114 @@ const styles={
  "carto-voyager":{url:"https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",credit:'© <a href="https://carto.com/">CARTO</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'},
  "osm":{style:{version:8,sources:{osm:{type:"raster",tiles:["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],tileSize:256,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'}},layers:[{id:"osm",type:"raster",source:"osm"}]},credit:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'}
 };
-function initMap(){if(!maplibregl||typeof maplibregl.Map!=="function"||typeof maplibregl.NavigationControl!=="function"||typeof maplibregl.LngLatBounds!=="function")throw Error("MapLibre GL JS загружен некорректно: отсутствуют необходимые API.");const initialStyle=styles[darkMap?"carto-dark":currentStyle];map=new maplibregl.Map({container:"map",style:initialStyle.style||initialStyle.url,center:[0,20],zoom:2,attributionControl:true});map.addControl(new maplibregl.NavigationControl({showCompass:false}),"top-right");map.on("load",()=>{mapReady=true;addDataLayers();render();});map.on("error",e=>{console.warn("Map error",e.error||e);$("mapError").hidden=false;});map.on("style.load",()=>{if(mapReady){addDataLayers();render();}});}
+function initMap(){if(!maplibregl||typeof maplibregl.Map!=="function"||typeof maplibregl.NavigationControl!=="function"||typeof maplibregl.LngLatBounds!=="function")throw Error("MapLibre GL JS загружен некорректно: отсутствуют необходимые API.");const initialStyle=styles[darkMap?"carto-dark":currentStyle];map=new maplibregl.Map({container:"map",style:initialStyle.style||initialStyle.url,center:[0,20],zoom:2,attributionControl:true});map.addControl(new maplibregl.NavigationControl({showCompass:false}),"top-right");map.on("load",()=>{mapReady=true;addDataLayers();render();});map.on("error",e=>{console.warn("Map error",e.error||e);$("mapError").hidden=false;});map.on("style.load",()=>{if(mapReady){addDataLayers();render();}});setupAreaSelection();}
 function featureCollection(){return {type:"FeatureCollection",features:filtered().map(r=>({type:"Feature",geometry:{type:"Point",coordinates:[r.lon,r.lat]},properties:{id:r.id,kind:r.kind,identifier:r.identifier}}))};}
-function addDataLayers(){if(!map)return;if(map.getSource("signals"))map.removeSource("signals");map.addSource("signals",{type:"geojson",data:featureCollection()});for(const [kind,color] of [["cell","#a66bff"],["wifi","#168477"],["bluetooth","#c17a27"]]){const id="signals-"+kind;const isCell=kind==="cell";if(map.getLayer(id))map.removeLayer(id);map.addLayer({id,type:"circle",source:"signals",filter:["==",["get","kind"],kind],paint:{"circle-radius":["interpolate",["linear"],["zoom"],2,isCell?4.5:3,12,isCell?9:7,17,isCell?13:10],"circle-color":color,"circle-opacity":isCell ? 0.96 : 0.84,"circle-stroke-width":isCell?2.2:1.5,"circle-stroke-color":"#fffaf4"}});}
+function addDataLayers(){if(!map)return;if(map.getSource("signals"))map.removeSource("signals");map.addSource("signals",{type:"geojson",data:featureCollection()});syncAreaLayer();for(const [kind,color] of [["cell","#a66bff"],["wifi","#168477"],["bluetooth","#c17a27"]]){const id="signals-"+kind;const isCell=kind==="cell";if(map.getLayer(id))map.removeLayer(id);map.addLayer({id,type:"circle",source:"signals",filter:["==",["get","kind"],kind],paint:{"circle-radius":["interpolate",["linear"],["zoom"],2,isCell?4.5:3,12,isCell?9:7,17,isCell?13:10],"circle-color":color,"circle-opacity":isCell ? 0.96 : 0.84,"circle-stroke-width":isCell?2.2:1.5,"circle-stroke-color":"#fffaf4"}});}
 if(map.getLayer("signals-heat"))map.removeLayer("signals-heat");map.addLayer({id:"signals-heat",type:"heatmap",source:"signals",layout:{visibility:$("heatToggle").checked?"visible":"none"},paint:{"heatmap-weight":1,"heatmap-intensity":["interpolate",["linear"],["zoom"],0,1,9,2],"heatmap-radius":["interpolate",["linear"],["zoom"],0,8,12,22],"heatmap-opacity":.72}});for(const layer of ["signals-cell","signals-wifi","signals-bluetooth"]){map.off("click",layer,onMapClick);map.off("mouseenter",layer,cursorOn);map.off("mouseleave",layer,cursorOff);map.on("click",layer,onMapClick);map.on("mouseenter",layer,cursorOn);map.on("mouseleave",layer,cursorOff);}}
+function pointInPolygon(point,ring){
+ const x=point[0],y=point[1];let inside=false;
+ for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+  const xi=ring[i][0],yi=ring[i][1],xj=ring[j][0],yj=ring[j][1];
+  const crosses=((yi>y)!==(yj>y))&&(x<(xj-xi)*(y-yi)/(yj-yi)+xi);
+  if(crosses)inside=!inside;
+ }
+ return inside;
+}
+function recalculateAreaIds(){
+ if(!areaSelection){areaSelectionIds=[];return;}
+ const ring=areaSelection.coordinates[0];
+ areaSelectionIds=records.filter(record=>!record.deleted&&pointInPolygon([record.lon,record.lat],ring)).map(record=>record.id);
+}
+function updateAreaTools(){
+ const count=areaSelectionIds.length;
+ $("areaSelectionInfo").textContent=areaSelectMode
+  ?"Режим выбора включён: зажмите левую кнопку мыши и протяните рамку по карте."
+  :areaSelection
+   ?"В выбранной области: "+count.toLocaleString("ru-RU")+" записей."
+   :"Перетащите мышью по карте, чтобы выбрать область.";
+ $("areaSelectBtn").classList.toggle("active",areaSelectMode);
+ $("areaSelectBtn").setAttribute("aria-pressed",String(areaSelectMode));
+ $("areaSelectBtn").innerHTML='<span class="material-icons-round">'+(areaSelectMode?"close":"crop_free")+'</span><span>'+(areaSelectMode?"Отменить выбор":"Выделить прямоугольник")+'</span>';
+ $("exportAreaBtn").disabled=count===0;
+ $("deleteAreaBtn").disabled=count===0;
+ $("restoreAreaBtn").disabled=lastAreaDeletedIds.length===0;
+ $("clearAreaBtn").disabled=!areaSelection&&!areaSelectMode;
+}
+function syncAreaLayer(){
+ if(!map)return;
+ if(map.getLayer("area-selection-fill"))map.removeLayer("area-selection-fill");
+ if(map.getLayer("area-selection-line"))map.removeLayer("area-selection-line");
+ if(map.getSource("area-selection"))map.removeSource("area-selection");
+ if(!areaSelection)return;
+ map.addSource("area-selection",{type:"geojson",data:{type:"Feature",properties:{},geometry:{type:"Polygon",coordinates:areaSelection.coordinates}}});
+ map.addLayer({id:"area-selection-fill",type:"fill",source:"area-selection",paint:{"fill-color":"#8b5cf6","fill-opacity":0.12}});
+ map.addLayer({id:"area-selection-line",type:"line",source:"area-selection",paint:{"line-color":"#8b5cf6","line-width":2.5,"line-dasharray":[2,1]}});
+}
+function updateSelectionBox(x1,y1,x2,y2){
+ if(!selectionBox)return;
+ const left=Math.min(x1,x2),top=Math.min(y1,y2);
+ selectionBox.style.left=left+"px";selectionBox.style.top=top+"px";
+ selectionBox.style.width=Math.abs(x2-x1)+"px";selectionBox.style.height=Math.abs(y2-y1)+"px";
+}
+function setupAreaSelection(){
+ selectionBox=document.createElement("div");
+ selectionBox.className="area-selection-box";
+ selectionBox.hidden=true;
+ map.getContainer().appendChild(selectionBox);
+ map.on("mousedown",event=>{
+  if(!areaSelectMode||event.originalEvent?.button!==0)return;
+  event.preventDefault();
+  dragStart={x:event.point.x,y:event.point.y};
+  restoreDragPan=map.dragPan.isEnabled();
+  map.dragPan.disable();
+  selectionBox.hidden=false;
+  updateSelectionBox(dragStart.x,dragStart.y,dragStart.x,dragStart.y);
+ });
+ map.on("mousemove",event=>{
+  if(dragStart)updateSelectionBox(dragStart.x,dragStart.y,event.point.x,event.point.y);
+ });
+ document.addEventListener("mouseup",finishAreaSelection);
+}
+function finishAreaSelection(event){
+ if(!dragStart)return;
+ const start=dragStart;dragStart=null;
+ const rect=map.getContainer().getBoundingClientRect();
+ const endX=Math.max(0,Math.min(rect.width,event.clientX-rect.left));
+ const endY=Math.max(0,Math.min(rect.height,event.clientY-rect.top));
+ if(restoreDragPan)map.dragPan.enable();
+ restoreDragPan=false;
+ if(selectionBox)selectionBox.hidden=true;
+ areaSelectMode=false;
+ map.getCanvas().style.cursor="";
+ if(Math.abs(endX-start.x)<8||Math.abs(endY-start.y)<8){updateAreaTools();return;}
+ const left=Math.min(start.x,endX),right=Math.max(start.x,endX);
+ const top=Math.min(start.y,endY),bottom=Math.max(start.y,endY);
+ const ring=[
+  map.unproject([left,top]),map.unproject([right,top]),
+  map.unproject([right,bottom]),map.unproject([left,bottom])
+ ].map(point=>[point.lng,point.lat]);
+ ring.push(ring[0]);
+ areaSelection={coordinates:[ring]};
+ recalculateAreaIds();
+ syncAreaLayer();
+ updateAreaTools();
+}
+function toggleAreaSelect(){
+ if(dragStart){
+  dragStart=null;if(restoreDragPan)map.dragPan.enable();restoreDragPan=false;
+  if(selectionBox)selectionBox.hidden=true;
+ }
+ areaSelectMode=!areaSelectMode;
+ map.getCanvas().style.cursor=areaSelectMode?"crosshair":"";
+ updateAreaTools();
+}
+function clearAreaSelection(){
+ areaSelectMode=false;dragStart=null;restoreDragPan=false;
+ if(selectionBox)selectionBox.hidden=true;
+ map.dragPan.enable();map.getCanvas().style.cursor="";
+ areaSelection=null;areaSelectionIds=[];
+ syncAreaLayer();updateAreaTools();
+}
 function cursorOn(){map.getCanvas().style.cursor="pointer";}function cursorOff(){map.getCanvas().style.cursor="";}
 function onMapClick(e){const f=e.features?.[0];if(!f)return;const r=records.find(x=>x.id===f.properties.id);if(!r)return;showDetails(r);new maplibregl.Popup({closeButton:true,offset:12}).setLngLat(e.lngLat).setHTML("<b>"+esc(r.kind==="cell"?"Сотовая вышка":r.kind==="wifi"?"Wi-Fi":"Bluetooth")+"</b><br>"+esc(r.identifier)).addTo(map);}
 function applyMapStyle(){if(!map)return;const style=styles[darkMap?"carto-dark":currentStyle];$("mapError").hidden=true;map.setStyle(style.style||style.url);}
@@ -39,7 +143,7 @@ async function importFiles(files){
 function filtered(){const q=$("searchInput").value.toLowerCase().trim();return records.filter(r=>{const toggleId=({cell:"cellsToggle",wifi:"wifiToggle",bluetooth:"btToggle"})[r.kind];return !r.deleted&&Boolean(toggleId&&$(toggleId)?.checked)&&(!q||[r.identifier,r.kind,r.observed,JSON.stringify(r.properties)].join(" ").toLowerCase().includes(q));});}
 function render(){if(!mapReady)return;const shown=filtered();const source=map.getSource("signals");if(source)source.setData(featureCollection());$("cellsCount").textContent=records.filter(r=>!r.deleted&&r.kind==="cell").length.toLocaleString("ru-RU");$("wifiCount").textContent=records.filter(r=>!r.deleted&&r.kind==="wifi").length.toLocaleString("ru-RU");$("btCount").textContent=records.filter(r=>!r.deleted&&r.kind==="bluetooth").length.toLocaleString("ru-RU");$("recordsSummary").textContent="Показано "+shown.length.toLocaleString("ru-RU")+" · Всего "+records.filter(r=>!r.deleted).length.toLocaleString("ru-RU");$("mapSubheading").textContent=shown.length?shown.length.toLocaleString("ru-RU")+" точек на карте":"Импортируйте экспорт NeoStumbler, чтобы начать";$("recordsBody").innerHTML=shown.slice(0,600).map(r=>'<tr data-id="'+r.id+'"><td><span class="type-pill '+r.kind+'">'+(r.kind==="cell"?"Соты":r.kind==="wifi"?"Wi-Fi":"Bluetooth")+'</span></td><td>'+esc(r.identifier)+'</td><td>'+r.lat.toFixed(5)+", "+r.lon.toFixed(5)+'</td><td>'+esc(r.observed||"—")+'</td><td><button class="delete-btn" data-delete="'+r.id+'">Удалить</button></td></tr>').join("")||'<tr><td colspan="5" class="empty-row">Подходящих записей нет.</td></tr>';$("exportBtn").disabled=!shown.length;document.querySelectorAll("#recordsBody tr[data-id]").forEach(el=>el.addEventListener("click",e=>{if(e.target.closest("button"))return;const r=records.find(x=>x.id===el.dataset.id);if(r){map.flyTo({center:[r.lon,r.lat],zoom:16,duration:900});showDetails(r);}}));document.querySelectorAll("[data-delete]").forEach(b=>b.addEventListener("click",e=>{e.stopPropagation();deleteRecord(b.dataset.delete);}));if($("heatToggle").checked&&map.getLayer("signals-heat"))map.setLayoutProperty("signals-heat","visibility","visible");else if(map.getLayer("signals-heat"))map.setLayoutProperty("signals-heat","visibility","none");}
 function showDetails(r){selected=r;$("details").innerHTML='<div class="detail-card"><div class="section-title">СВЕДЕНИЯ О ЗАПИСИ <span>'+esc(r.kind.toUpperCase())+'</span></div><h3>'+esc(r.identifier)+'</h3>'+Object.entries({Широта:r.lat,Долгота:r.lon,"Время наблюдения":r.observed||"—",Источник:r.source,...r.properties}).slice(0,35).map(([k,v])=>'<div class="detail-row"><small>'+esc(k)+'</small><b>'+esc(v||"—")+'</b></div>').join("")+'<div class="detail-actions"><button class="tool-btn danger" id="detailDelete">Удалить запись</button></div></div>';$("detailDelete").onclick=()=>deleteRecord(r.id);}
-async function refreshRecords(){records=await api("/api/records");render();}
+async function refreshRecords(){records=await api("/api/records");recalculateAreaIds();render();updateAreaTools();}
 async function renderHistory(){
  const data=await api("/api/history");
  const imports=data.imports.map(item=>'<div class="history-item"><b>'+esc(item.name)+'</b><small>'+esc(new Date(item.created_at).toLocaleString("ru-RU"))+' · '+Number(item.count).toLocaleString("ru-RU")+' записей</small></div>');
@@ -65,8 +169,41 @@ async function clearAll(){
  try{await api("/api/imports",{method:"DELETE"});records=[];selected=null;await refreshRecords();await renderHistory();$("details").innerHTML='<div class="details-empty"><b>Исследуйте карту</b></div>';setStatus("Локальная история очищена.");}
  catch(error){setStatus(error.message,true);}
 }
-function exportCSV(){const rows=filtered();if(!rows.length)return;const keys=["type","identifier","latitude","longitude","observed","source"];const csv=[keys.join(","),...rows.map(r=>[r.kind,r.identifier,r.lat,r.lon,r.observed,r.source].map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(","))].join("\r\n");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download="neo-view-records.csv";a.click();URL.revokeObjectURL(a.href);}
-$("fileInput").addEventListener("change",e=>{importFiles(e.target.files);e.target.value="";});const dz=$("dropzone");dz.addEventListener("dragover",e=>{e.preventDefault();dz.classList.add("drag")});dz.addEventListener("dragleave",()=>dz.classList.remove("drag"));dz.addEventListener("drop",e=>{e.preventDefault();dz.classList.remove("drag");importFiles(e.dataTransfer.files)});["cells","wifi","bt"].forEach(x=>$(x+"Toggle").addEventListener("change",render));$("searchInput").addEventListener("input",render);$("mapStyle").addEventListener("change",e=>setMapStyle(e.target.value));$("darkMapToggle").addEventListener("change",e=>setDarkMap(e.target.checked));$("heatToggle").addEventListener("change",render);$("fitBtn").onclick=()=>{const pts=filtered();if(pts.length){const bounds=new maplibregl.LngLatBounds();pts.forEach(r=>bounds.extend([r.lon,r.lat]));map.fitBounds(bounds,{padding:55,maxZoom:14,duration:1000});}};$("exportBtn").onclick=exportCSV;$("clearHistory").onclick=clearAll;$("themeBtn").onclick=()=>{document.body.classList.toggle("dark");const dark=document.body.classList.contains("dark");localStorage.setItem("neo-view-theme",dark?"dark":"light");$("themeBtn").innerHTML='<span class="material-icons-round">'+(dark?"light_mode":"dark_mode")+'</span>';};
+function downloadRecordsCSV(rows,filename){
+ if(!rows.length)return;
+ const keys=["type","identifier","latitude","longitude","observed","source","properties"];
+ const quote=value=>'"'+String(value??"").replace(/"/g,'""')+'"';
+ const csv="\\uFEFF"+[keys.join(","),...rows.map(r=>[r.kind,r.identifier,r.lat,r.lon,r.observed,r.source,JSON.stringify(r.properties??{})].map(quote).join(","))].join("\\r\\n");
+ const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+ const link=document.createElement("a");link.href=url;link.download=filename;
+ document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function exportCSV(){downloadRecordsCSV(filtered(),"neo-view-records.csv");}
+function exportAreaCSV(){
+ const selected=new Set(areaSelectionIds);
+ const rows=records.filter(record=>selected.has(record.id)&&!record.deleted);
+ downloadRecordsCSV(rows,"neo-view-area.csv");
+}
+async function deleteAreaRecords(){
+ const ids=[...areaSelectionIds];if(!ids.length)return;
+ if(!confirm("Удалить "+ids.length.toLocaleString("ru-RU")+" записей внутри выделенной области? Их можно будет восстановить."))return;
+ try{
+  const result=await api("/api/records/bulk-delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ids})});
+  lastAreaDeletedIds=ids;
+  await refreshRecords();await renderHistory();
+  setStatus("Удалено "+result.affected.toLocaleString("ru-RU")+" записей из области. Их можно восстановить кнопкой «Восстановить».",false);
+ }catch(error){setStatus(error.message,true);}
+}
+async function restoreAreaRecords(){
+ const ids=[...lastAreaDeletedIds];if(!ids.length)return;
+ try{
+  const result=await api("/api/records/bulk-restore",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ids})});
+  lastAreaDeletedIds=[];
+  await refreshRecords();await renderHistory();
+  setStatus("Восстановлено "+result.affected.toLocaleString("ru-RU")+" записей.",false);
+ }catch(error){setStatus(error.message,true);}
+}
+$("fileInput").addEventListener("change",e=>{importFiles(e.target.files);e.target.value="";});$("areaSelectBtn").addEventListener("click",toggleAreaSelect);$("exportAreaBtn").addEventListener("click",exportAreaCSV);$("deleteAreaBtn").addEventListener("click",deleteAreaRecords);$("restoreAreaBtn").addEventListener("click",restoreAreaRecords);$("clearAreaBtn").addEventListener("click",clearAreaSelection);const dz=$("dropzone");dz.addEventListener("dragover",e=>{e.preventDefault();dz.classList.add("drag")});dz.addEventListener("dragleave",()=>dz.classList.remove("drag"));dz.addEventListener("drop",e=>{e.preventDefault();dz.classList.remove("drag");importFiles(e.dataTransfer.files)});["cells","wifi","bt"].forEach(x=>$(x+"Toggle").addEventListener("change",render));$("searchInput").addEventListener("input",render);$("mapStyle").addEventListener("change",e=>setMapStyle(e.target.value));$("darkMapToggle").addEventListener("change",e=>setDarkMap(e.target.checked));$("heatToggle").addEventListener("change",render);$("fitBtn").onclick=()=>{const pts=filtered();if(pts.length){const bounds=new maplibregl.LngLatBounds();pts.forEach(r=>bounds.extend([r.lon,r.lat]));map.fitBounds(bounds,{padding:55,maxZoom:14,duration:1000});}};$("exportBtn").onclick=exportCSV;$("clearHistory").onclick=clearAll;$("themeBtn").onclick=()=>{document.body.classList.toggle("dark");const dark=document.body.classList.contains("dark");localStorage.setItem("neo-view-theme",dark?"dark":"light");$("themeBtn").innerHTML='<span class="material-icons-round">'+(dark?"light_mode":"dark_mode")+'</span>';};
 (async()=>{
  try{
   if(localStorage.getItem("neo-view-theme")==="dark"){document.body.classList.add("dark");$("themeBtn").innerHTML='<span class="material-icons-round">light_mode</span>';}
@@ -74,6 +211,7 @@ $("fileInput").addEventListener("change",e=>{importFiles(e.target.files);e.targe
   const savedDarkMap=localStorage.getItem("neo-view-dark-map");darkMap=savedDarkMap===null?savedStyle==="carto-dark":savedDarkMap==="true";
   $("mapStyle").value=currentStyle;$("darkMapToggle").checked=darkMap;
   initMap();
+  updateAreaTools();
   await Promise.all([refreshRecords(),renderHistory()]);
   if(records.length){const bounds=new maplibregl.LngLatBounds();records.forEach(r=>bounds.extend([r.lon,r.lat]));const fit=()=>map.fitBounds(bounds,{padding:55,maxZoom:13});if(map.loaded())fit();else map.once("load",fit);}
  }catch(error){setStatus("Не удалось запустить локальное ядро Rust: "+error.message,true);console.error(error);}
