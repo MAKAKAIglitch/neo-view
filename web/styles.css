@@ -6,3 +6,5 @@ body.dark .area-selection-info{background:#40352d;color:var(--muted)}body.dark .
 @media(max-width:700px){.area-tools-section{grid-column:1/-1}.area-actions .tool-btn{padding:10px 8px}}
 
 .area-actions.single{grid-template-columns:1fr}
+
+.measure-btn{width:100%;justify-content:center}.measure-btn.active{background:#a65d1c;color:#fff;box-shadow:0 0 0 3px #f08b352b}body.dark .measure-btn.active{background:#a65d1c;color:#fff}
