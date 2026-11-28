@@ -389,10 +389,11 @@ async fn bulk_delete_records(
 
         let mut selected = Vec::new();
         {
-            let mut statement = state
+            let db = state
                 .db
                 .lock()
-                .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Database lock failed"))?
+                .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Database lock failed"))?;
+            let mut statement = db
                 .prepare("SELECT id, longitude, latitude FROM records WHERE deleted = 0")
                 .map_err(internal_error)?;
             let rows = statement
