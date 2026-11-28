@@ -18,8 +18,60 @@ const styles={
 };
 function initMap(){if(!maplibregl||typeof maplibregl.Map!=="function"||typeof maplibregl.NavigationControl!=="function"||typeof maplibregl.LngLatBounds!=="function")throw Error("MapLibre GL JS загружен некорректно: отсутствуют необходимые API.");const initialStyle=styles[darkMap?"carto-dark":currentStyle];map=new maplibregl.Map({container:"map",style:initialStyle.style||initialStyle.url,center:[0,20],zoom:2,attributionControl:true});map.addControl(new maplibregl.NavigationControl({showCompass:false}),"top-right");map.on("load",()=>{mapReady=true;addDataLayers();render();});map.on("error",e=>{console.warn("Map error",e.error||e);$("mapError").hidden=false;});map.on("style.load",()=>{if(mapReady){addDataLayers();render();}});setupAreaSelection();}
 function featureCollection(){return {type:"FeatureCollection",features:filtered().map(r=>({type:"Feature",geometry:{type:"Point",coordinates:[r.lon,r.lat]},properties:{id:r.id,kind:r.kind,identifier:r.identifier}}))};}
-function addDataLayers(){if(!map)return;if(map.getSource("signals"))map.removeSource("signals");map.addSource("signals",{type:"geojson",data:featureCollection()});syncAreaLayer();for(const [kind,color] of [["cell","#a66bff"],["wifi","#168477"],["bluetooth","#c17a27"]]){const id="signals-"+kind;const isCell=kind==="cell";if(map.getLayer(id))map.removeLayer(id);map.addLayer({id,type:"circle",source:"signals",filter:["==",["get","kind"],kind],paint:{"circle-radius":["interpolate",["linear"],["zoom"],2,isCell?4.5:3,12,isCell?9:7,17,isCell?13:10],"circle-color":color,"circle-opacity":isCell ? 0.96 : 0.84,"circle-stroke-width":isCell?2.2:1.5,"circle-stroke-color":"#fffaf4"}});}
-if(map.getLayer("signals-heat"))map.removeLayer("signals-heat");map.addLayer({id:"signals-heat",type:"heatmap",source:"signals",layout:{visibility:$("heatToggle").checked?"visible":"none"},paint:{"heatmap-weight":1,"heatmap-intensity":["interpolate",["linear"],["zoom"],0,1,9,2],"heatmap-radius":["interpolate",["linear"],["zoom"],0,8,12,22],"heatmap-opacity":.72}});for(const layer of ["signals-cell","signals-wifi","signals-bluetooth"]){map.off("click",layer,onMapClick);map.off("mouseenter",layer,cursorOn);map.off("mouseleave",layer,cursorOff);map.on("click",layer,onMapClick);map.on("mouseenter",layer,cursorOn);map.on("mouseleave",layer,cursorOff);}syncMeasureLayer();}
+function cellFeatureCollection(){return {type:"FeatureCollection",features:filtered().filter(r=>r.kind==="cell").map(r=>({type:"Feature",geometry:{type:"Point",coordinates:[r.lon,r.lat]},properties:{id:r.id,kind:r.kind,identifier:r.identifier}}))};}
+function onCellClusterClick(event){
+ const feature=event.features?.[0],clusterId=feature?.properties?.cluster_id;
+ if(clusterId===undefined)return;
+ const source=map.getSource("cells-clustered");
+ source?.getClusterExpansionZoom(clusterId,(error,zoom)=>{
+  if(error)return;
+  map.easeTo({center:feature.geometry.coordinates,zoom,duration:450});
+ });
+}
+function addDataLayers(){
+ if(!map)return;
+ if(map.getSource("signals"))map.removeSource("signals");
+ if(map.getSource("cells-clustered"))map.removeSource("cells-clustered");
+ map.addSource("signals",{type:"geojson",data:featureCollection()});
+ map.addSource("cells-clustered",{type:"geojson",data:cellFeatureCollection(),cluster:true,clusterMaxZoom:10,clusterRadius:42});
+ syncAreaLayer();
+ for(const [kind,color] of [["wifi","#168477"],["bluetooth","#c17a27"]]){
+  const id="signals-"+kind;
+  if(map.getLayer(id))map.removeLayer(id);
+  map.addLayer({id,type:"circle",source:"signals",filter:["==",["get","kind"],kind],paint:{
+   "circle-radius":["interpolate",["linear"],["zoom"],2,3,12,7,17,10],
+   "circle-color":color,"circle-opacity":0.84,"circle-stroke-width":1.5,"circle-stroke-color":"#fffaf4"
+  }});
+ }
+ if(map.getLayer("cells-cluster-count"))map.removeLayer("cells-cluster-count");
+ if(map.getLayer("cells-clusters"))map.removeLayer("cells-clusters");
+ if(map.getLayer("cells-individual"))map.removeLayer("cells-individual");
+ map.addLayer({id:"cells-clusters",type:"circle",source:"cells-clustered",filter:["has","point_count"],paint:{
+  "circle-radius":["step",["get","point_count"],7,10,9,50,11,100,13],
+  "circle-color":"#df4b4b","circle-opacity":0.76,"circle-stroke-color":"#171313","circle-stroke-width":1.35
+ }});
+ map.addLayer({id:"cells-cluster-count",type:"symbol",source:"cells-clustered",filter:["has","point_count"],layout:{
+  "text-field":["get","point_count_abbreviated"],"text-font":["Open Sans Bold"],"text-size":10,"text-allow-overlap":true
+ },paint:{"text-color":"#ffffff","text-halo-color":"#7f2020","text-halo-width":0.5}});
+ map.addLayer({id:"cells-individual",type:"circle",source:"cells-clustered",filter:["!",["has","point_count"]],paint:{
+  "circle-radius":["interpolate",["linear"],["zoom"],2,3.2,8,4.2,13,5.2,18,6.2],
+  "circle-color":"#df4b4b","circle-opacity":0.72,"circle-stroke-color":"#171313","circle-stroke-width":1.2
+ }});
+ if(map.getLayer("signals-heat"))map.removeLayer("signals-heat");
+ map.addLayer({id:"signals-heat",type:"heatmap",source:"signals",layout:{visibility:$("heatToggle").checked?"visible":"none"},paint:{
+  "heatmap-weight":1,"heatmap-intensity":["interpolate",["linear"],["zoom"],0,1,9,2],
+  "heatmap-radius":["interpolate",["linear"],["zoom"],0,8,12,22],"heatmap-opacity":.72
+ }});
+ for(const layer of ["signals-wifi","signals-bluetooth","cells-individual"]){
+  map.off("click",layer,onMapClick);map.off("mouseenter",layer,cursorOn);map.off("mouseleave",layer,cursorOff);
+  map.on("click",layer,onMapClick);map.on("mouseenter",layer,cursorOn);map.on("mouseleave",layer,cursorOff);
+ }
+ for(const layer of ["cells-clusters","cells-cluster-count"]){
+  map.off("click",layer,onCellClusterClick);map.off("mouseenter",layer,cursorOn);map.off("mouseleave",layer,cursorOff);
+  map.on("click",layer,onCellClusterClick);map.on("mouseenter",layer,cursorOn);map.on("mouseleave",layer,cursorOff);
+ }
+ syncMeasureLayer();
+}
 function pointInPolygon(point,ring){
  const x=point[0],y=point[1];let inside=false;
  for(let i=0,j=ring.length-1;i<ring.length;j=i++){
@@ -208,7 +260,7 @@ async function importFiles(files){
  }catch(error){setStatus(error.message,true);}finally{$("fileInput").value="";}
 }
 function filtered(){const q=$("searchInput").value.toLowerCase().trim();return records.filter(r=>{const toggleId=({cell:"cellsToggle",wifi:"wifiToggle",bluetooth:"btToggle"})[r.kind];return !r.deleted&&Boolean(toggleId&&$(toggleId)?.checked)&&(!q||[r.identifier,r.kind,r.observed,JSON.stringify(r.properties)].join(" ").toLowerCase().includes(q));});}
-function render(){if(!mapReady)return;const shown=filtered();const source=map.getSource("signals");if(source)source.setData(featureCollection());$("cellsCount").textContent=records.filter(r=>!r.deleted&&r.kind==="cell").length.toLocaleString("ru-RU");$("wifiCount").textContent=records.filter(r=>!r.deleted&&r.kind==="wifi").length.toLocaleString("ru-RU");$("btCount").textContent=records.filter(r=>!r.deleted&&r.kind==="bluetooth").length.toLocaleString("ru-RU");$("recordsSummary").textContent="Показано "+shown.length.toLocaleString("ru-RU")+" · Всего "+records.filter(r=>!r.deleted).length.toLocaleString("ru-RU");$("mapSubheading").textContent=shown.length?shown.length.toLocaleString("ru-RU")+" точек на карте":"Импортируйте экспорт NeoStumbler, чтобы начать";$("recordsBody").innerHTML=shown.slice(0,600).map(r=>'<tr data-id="'+r.id+'"><td><span class="type-pill '+r.kind+'">'+(r.kind==="cell"?"Соты":r.kind==="wifi"?"Wi-Fi":"Bluetooth")+'</span></td><td>'+esc(r.identifier)+'</td><td>'+r.lat.toFixed(5)+", "+r.lon.toFixed(5)+'</td><td>'+esc(r.observed||"—")+'</td><td><button class="delete-btn" data-delete="'+r.id+'">Удалить</button></td></tr>').join("")||'<tr><td colspan="5" class="empty-row">Подходящих записей нет.</td></tr>';$("exportBtn").disabled=!shown.length;document.querySelectorAll("#recordsBody tr[data-id]").forEach(el=>el.addEventListener("click",e=>{if(e.target.closest("button"))return;const r=records.find(x=>x.id===el.dataset.id);if(r){map.flyTo({center:[r.lon,r.lat],zoom:16,duration:900});showDetails(r);}}));document.querySelectorAll("[data-delete]").forEach(b=>b.addEventListener("click",e=>{e.stopPropagation();deleteRecord(b.dataset.delete);}));if($("heatToggle").checked&&map.getLayer("signals-heat"))map.setLayoutProperty("signals-heat","visibility","visible");else if(map.getLayer("signals-heat"))map.setLayoutProperty("signals-heat","visibility","none");}
+function render(){if(!mapReady)return;const shown=filtered();const source=map.getSource("signals");if(source)source.setData(featureCollection());const cellSource=map.getSource("cells-clustered");if(cellSource)cellSource.setData(cellFeatureCollection());$("cellsCount").textContent=records.filter(r=>!r.deleted&&r.kind==="cell").length.toLocaleString("ru-RU");$("wifiCount").textContent=records.filter(r=>!r.deleted&&r.kind==="wifi").length.toLocaleString("ru-RU");$("btCount").textContent=records.filter(r=>!r.deleted&&r.kind==="bluetooth").length.toLocaleString("ru-RU");$("recordsSummary").textContent="Показано "+shown.length.toLocaleString("ru-RU")+" · Всего "+records.filter(r=>!r.deleted).length.toLocaleString("ru-RU");$("mapSubheading").textContent=shown.length?shown.length.toLocaleString("ru-RU")+" точек на карте":"Импортируйте экспорт NeoStumbler, чтобы начать";$("recordsBody").innerHTML=shown.slice(0,600).map(r=>'<tr data-id="'+r.id+'"><td><span class="type-pill '+r.kind+'">'+(r.kind==="cell"?"Соты":r.kind==="wifi"?"Wi-Fi":"Bluetooth")+'</span></td><td>'+esc(r.identifier)+'</td><td>'+r.lat.toFixed(5)+", "+r.lon.toFixed(5)+'</td><td>'+esc(r.observed||"—")+'</td><td><button class="delete-btn" data-delete="'+r.id+'">Удалить</button></td></tr>').join("")||'<tr><td colspan="5" class="empty-row">Подходящих записей нет.</td></tr>';$("exportBtn").disabled=!shown.length;document.querySelectorAll("#recordsBody tr[data-id]").forEach(el=>el.addEventListener("click",e=>{if(e.target.closest("button"))return;const r=records.find(x=>x.id===el.dataset.id);if(r){map.flyTo({center:[r.lon,r.lat],zoom:16,duration:900});showDetails(r);}}));document.querySelectorAll("[data-delete]").forEach(b=>b.addEventListener("click",e=>{e.stopPropagation();deleteRecord(b.dataset.delete);}));if($("heatToggle").checked&&map.getLayer("signals-heat"))map.setLayoutProperty("signals-heat","visibility","visible");else if(map.getLayer("signals-heat"))map.setLayoutProperty("signals-heat","visibility","none");}
 function showDetails(r){selected=r;$("details").innerHTML='<div class="detail-card"><div class="section-title">СВЕДЕНИЯ О ЗАПИСИ <span>'+esc(r.kind.toUpperCase())+'</span></div><h3>'+esc(r.identifier)+'</h3>'+Object.entries({Широта:r.lat,Долгота:r.lon,"Время наблюдения":r.observed||"—",Источник:r.source,...r.properties}).slice(0,35).map(([k,v])=>'<div class="detail-row"><small>'+esc(k)+'</small><b>'+esc(v||"—")+'</b></div>').join("")+'<div class="detail-actions"><button class="tool-btn danger" id="detailDelete">Удалить запись</button></div></div>';$("detailDelete").onclick=()=>deleteRecord(r.id);}
 async function refreshRecords(){records=await api("/api/records");recalculateAreaIds();render();updateAreaTools();}
 async function renderHistory(){
