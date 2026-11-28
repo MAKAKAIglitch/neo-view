@@ -10,9 +10,10 @@ use axum::{
 };
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
+    collections::HashSet,
     net::SocketAddr,
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -70,6 +71,16 @@ struct HistoryResponse {
 struct ImportResponse {
     imported: Vec<ImportSummary>,
     total_records: usize,
+}
+
+#[derive(Deserialize)]
+struct BulkRecordRequest {
+    ids: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct BulkRecordResponse {
+    affected: usize,
 }
 
 type ApiResult<T> = Result<T, (StatusCode, String)>;
@@ -331,6 +342,96 @@ async fn import_files(
     Ok(Json(ImportResponse { imported, total_records }))
 }
 
+async fn bulk_delete_records(
+    State(state): State<AppState>,
+    Json(payload): Json<BulkRecordRequest>,
+) -> ApiResult<Json<BulkRecordResponse>> {
+    if payload.ids.is_empty() {
+        return Err(api_error(StatusCode::BAD_REQUEST, "No records were selected"));
+    }
+    if payload.ids.len() > 10_000 {
+        return Err(api_error(StatusCode::PAYLOAD_TOO_LARGE, "At most 10,000 records can be changed at once"));
+    }
+
+    let ids: HashSet<String> = payload.ids.into_iter().collect();
+    let mut db = state.db.lock().map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Database lock failed"))?;
+    let transaction = db.transaction().map_err(internal_error)?;
+    let now = Utc::now().to_rfc3339();
+    let mut affected = 0usize;
+
+    for id in ids {
+        let row: Option<(String, String)> = transaction
+            .query_row(
+                "SELECT import_id, identifier FROM records WHERE id = ?1 AND deleted = 0",
+                [&id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(internal_error)?;
+
+        if let Some((import_id, identifier)) = row {
+            transaction
+                .execute("UPDATE records SET deleted = 1 WHERE id = ?1", [&id])
+                .map_err(internal_error)?;
+            transaction
+                .execute(
+                    "INSERT INTO history (import_id, record_id, action, created_at, details) VALUES (?1, ?2, 'deleted', ?3, ?4)",
+                    params![import_id, id, now, format!("Deleted {identifier} from area selection")],
+                )
+                .map_err(internal_error)?;
+            affected += 1;
+        }
+    }
+
+    transaction.commit().map_err(internal_error)?;
+    Ok(Json(BulkRecordResponse { affected }))
+}
+
+async fn bulk_restore_records(
+    State(state): State<AppState>,
+    Json(payload): Json<BulkRecordRequest>,
+) -> ApiResult<Json<BulkRecordResponse>> {
+    if payload.ids.is_empty() {
+        return Err(api_error(StatusCode::BAD_REQUEST, "No records were selected"));
+    }
+    if payload.ids.len() > 10_000 {
+        return Err(api_error(StatusCode::PAYLOAD_TOO_LARGE, "At most 10,000 records can be changed at once"));
+    }
+
+    let ids: HashSet<String> = payload.ids.into_iter().collect();
+    let mut db = state.db.lock().map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Database lock failed"))?;
+    let transaction = db.transaction().map_err(internal_error)?;
+    let now = Utc::now().to_rfc3339();
+    let mut affected = 0usize;
+
+    for id in ids {
+        let row: Option<(String, String)> = transaction
+            .query_row(
+                "SELECT import_id, identifier FROM records WHERE id = ?1 AND deleted = 1",
+                [&id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(internal_error)?;
+
+        if let Some((import_id, identifier)) = row {
+            transaction
+                .execute("UPDATE records SET deleted = 0 WHERE id = ?1", [&id])
+                .map_err(internal_error)?;
+            transaction
+                .execute(
+                    "INSERT INTO history (import_id, record_id, action, created_at, details) VALUES (?1, ?2, 'restored', ?3, ?4)",
+                    params![import_id, id, now, format!("Restored {identifier} from area selection")],
+                )
+                .map_err(internal_error)?;
+            affected += 1;
+        }
+    }
+
+    transaction.commit().map_err(internal_error)?;
+    Ok(Json(BulkRecordResponse { affected }))
+}
+
 async fn delete_record(
     State(state): State<AppState>,
     Path(record_id): Path<String>,
@@ -416,6 +517,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/", get(index))
         .route("/api/health", get(health))
         .route("/api/records", get(list_records))
+        .route("/api/records/bulk-delete", post(bulk_delete_records))
+        .route("/api/records/bulk-restore", post(bulk_restore_records))
         .route("/api/history", get(list_history))
         .route("/api/import", post(import_files))
         .route("/api/records/{id}", delete(delete_record))
