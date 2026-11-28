@@ -8,6 +8,7 @@
 - Разбор настоящей реляционной схемы NeoStumbler Room: Report + PositionEntity + CellTowerEntity / WifiAccessPointEntity / BluetoothBeaconEntity.
 - Поддержка старых имён таблиц Position, CellTower, WifiAccessPoint и BluetoothBeacon.
 - Отображение сотовых вышек, Wi-Fi и Bluetooth.
+- BeaconDB-подобное отображение сот: красные полупрозрачные маркеры с тёмной обводкой, автоматическая кластеризация при отдалении и раскрытие при приближении.
 - Векторные карты OpenFreeMap и CARTO, а также OpenStreetMap.
 - Переключаемая тёмная карта CARTO Dark Matter с сохранением выбранной основной карты.
 - Поиск, фильтрация слоёв, карточка подробностей и экспорт видимых записей в CSV.
