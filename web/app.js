@@ -35,18 +35,18 @@ function recalculateAreaIds(){
  areaSelectionIds=records.filter(record=>!record.deleted&&pointInPolygon([record.lon,record.lat],ring)).map(record=>record.id);
 }
 function updateAreaTools(){
- const count=areaSelectionIds.length;
+ const count=areaSelectionIds.length,tooMany=count>100000;
  $("areaSelectionInfo").textContent=areaSelectMode
   ?"Режим выбора включён: зажмите левую кнопку мыши и протяните рамку по карте."
   :areaSelection
-   ?"В выбранной области: "+count.toLocaleString("ru-RU")+" записей."
+   ?"В выбранной области: "+count.toLocaleString("ru-RU")+" записей."+(tooMany?" Для группового удаления сузьте область до 100 000 записей.":"")
    :"Перетащите мышью по карте, чтобы выбрать область.";
  $("areaSelectBtn").classList.toggle("active",areaSelectMode);
  $("areaSelectBtn").setAttribute("aria-pressed",String(areaSelectMode));
  $("areaSelectBtn").innerHTML='<span class="material-icons-round">'+(areaSelectMode?"close":"crop_free")+'</span><span>'+(areaSelectMode?"Отменить выбор":"Выделить прямоугольник")+'</span>';
  $("exportAreaBtn").disabled=count===0;
  $("exportAreaGeoJsonBtn").disabled=count===0;
- $("deleteAreaBtn").disabled=count===0;
+ $("deleteAreaBtn").disabled=count===0||tooMany;
  $("restoreAreaBtn").disabled=lastAreaDeletedIds.length===0;
  $("clearAreaBtn").disabled=!areaSelection&&!areaSelectMode;
 }
