@@ -33,7 +33,7 @@ function addDataLayers(){
  if(map.getSource("signals"))map.removeSource("signals");
  if(map.getSource("cells-clustered"))map.removeSource("cells-clustered");
  map.addSource("signals",{type:"geojson",data:featureCollection()});
- map.addSource("cells-clustered",{type:"geojson",data:cellFeatureCollection(),cluster:true,clusterMaxZoom:10,clusterRadius:42});
+ map.addSource("cells-clustered",{type:"geojson",data:cellFeatureCollection(),cluster:true,clusterMinPoints:2,clusterMaxZoom:14,clusterRadius:80});
  syncAreaLayer();
  for(const [kind,color] of [["wifi","#168477"],["bluetooth","#c17a27"]]){
   const id="signals-"+kind;
