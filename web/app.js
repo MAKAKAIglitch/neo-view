@@ -1,5 +1,5 @@
 import * as maplibregl from "https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.mjs";
-/* Neo View 0.2.0 — local-first export viewer. Imported records stay in IndexedDB. */
+/* Neo View 0.3.0 — MapLibre UI with Rust API and local SQLite persistence. */
 (() => {
 "use strict";
 let map,records=[],selected=null,currentStyle="ofm-liberty",mapReady=false;
@@ -72,7 +72,7 @@ $("fileInput").addEventListener("change",e=>{importFiles(e.target.files);e.targe
   $("mapStyle").value=currentStyle;
   initMap();
   await Promise.all([refreshRecords(),renderHistory()]);
-  if(records.length){const bounds=new maplibregl.LngLatBounds();records.forEach(r=>bounds.extend([r.lon,r.lat]));map.once("load",()=>map.fitBounds(bounds,{padding:55,maxZoom:13}));}
+  if(records.length){const bounds=new maplibregl.LngLatBounds();records.forEach(r=>bounds.extend([r.lon,r.lat]));const fit=()=>map.fitBounds(bounds,{padding:55,maxZoom:13});if(map.loaded())fit();else map.once("load",fit);}
  }catch(error){setStatus("Не удалось запустить локальное ядро Rust: "+error.message,true);console.error(error);}
 })();
 })();
