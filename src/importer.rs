@@ -1,8 +1,8 @@
 use anyhow::{Context, Result, anyhow};
 use rusqlite::{Connection, OpenFlags, types::Value as SqlValue};
-use serde_json::{Map, Number, Value, json};
+use serde_json::{Map, Number, Value};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashSet,
     fs,
     io::{Cursor, Read},
     path::PathBuf,
@@ -71,8 +71,16 @@ fn parse_zip(bytes: &[u8], source: &str) -> Result<Vec<NewRecord>> {
 
         let mut contents = Vec::with_capacity(size as usize);
         entry
+            .take(MAX_ENTRY_BYTES + 1)
             .read_to_end(&mut contents)
             .with_context(|| format!("could not read {name} from the archive"))?;
+        if contents.len() as u64 > MAX_ENTRY_BYTES {
+            return Err(anyhow!("archive entry {name} expands beyond the 128 MiB safety limit"));
+        }
+        total_uncompressed = total_uncompressed.saturating_sub(size).saturating_add(contents.len() as u64);
+        if total_uncompressed > MAX_ARCHIVE_TOTAL_BYTES {
+            return Err(anyhow!("archive expands beyond the 512 MiB safety limit"));
+        }
         supported_files += 1;
 
         let mut parsed = if lower.ends_with(".csv") {
@@ -178,6 +186,9 @@ fn import_neostumbler_schema(connection: &Connection, source: &str) -> Result<Ve
     // directly in each table rather than using NeoStumbler's report relations.
     let mut fallback = Vec::new();
     for table in &tables {
+        if ["report", "position", "positionentity"].contains(&canonical(table).as_str()) {
+            continue;
+        }
         let columns = table_columns(connection, table)?;
         if !contains_any(&columns, &["latitude", "lat"])
             || !contains_any(&columns, &["longitude", "lon", "lng"])
@@ -428,6 +439,34 @@ mod tests {
         assert_eq!(records[0].kind, "cell");
         assert!(records[0].identifier.contains("250-01"));
         assert_eq!(records[0].latitude, 55.75);
+    }
+
+    #[test]
+    fn joins_neostumbler_room_report_positions_and_cells() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(
+            "CREATE TABLE Report (id INTEGER PRIMARY KEY, timestamp INTEGER NOT NULL);
+             CREATE TABLE PositionEntity (id INTEGER PRIMARY KEY, latitude REAL NOT NULL, longitude REAL NOT NULL, reportId INTEGER NOT NULL);
+             CREATE TABLE CellTowerEntity (
+               id INTEGER PRIMARY KEY, radioType TEXT, mobileCountryCode TEXT,
+               mobileNetworkCode TEXT, cellId INTEGER, locationAreaCode INTEGER,
+               asu INTEGER, primaryScramblingCode INTEGER, serving INTEGER,
+               signalStrength INTEGER, timingAdvance INTEGER, arfcn INTEGER,
+               age INTEGER, reportId INTEGER
+             );
+             INSERT INTO Report (id, timestamp) VALUES (7, 1760000000000);
+             INSERT INTO PositionEntity (id, latitude, longitude, reportId) VALUES (11, 55.75, 37.61, 7);
+             INSERT INTO CellTowerEntity (id, radioType, mobileCountryCode, mobileNetworkCode, cellId, locationAreaCode, signalStrength, reportId)
+             VALUES (21, 'lte', '250', '01', 456, 123, -91, 7);"
+        ).unwrap();
+
+        let records = import_neostumbler_schema(&connection, "sample.db").unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].kind, "cell");
+        assert_eq!(records[0].latitude, 55.75);
+        assert_eq!(records[0].longitude, 37.61);
+        assert!(records[0].identifier.contains("250-01"));
+        assert_eq!(records[0].observed, "1760000000000");
     }
 
     #[test]
