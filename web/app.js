@@ -208,7 +208,7 @@ async function renderHistory(){
  const events=data.events.filter(event=>event.action!=="imported").map(event=>{
   const label=event.action==="deleted"?"УДАЛЕНО":"ВОССТАНОВЛЕНО";
   const restore=event.action==="deleted"&&event.record_id?'<button class="restore-btn" data-restore="'+esc(event.record_id)+'">Восстановить</button>':"";
-  const details=event.details.replace(/^area-batch:[^ ]+ \\| /,"");
+  const details=event.details.startsWith("area-batch:")?event.details.slice(event.details.indexOf(" | ")+3):event.details;
   return '<div class="history-item"><b>'+label+'</b><small>'+esc(new Date(event.created_at).toLocaleString("ru-RU"))+'</small><div>'+esc(details)+'</div>'+restore+'</div>';
  });
  $("historyList").innerHTML=[...imports,...events].join("")||'<div class="empty-small">Пока нет импортов</div>';
