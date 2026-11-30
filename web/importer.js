@@ -208,7 +208,7 @@ function parseSqlite(bytes, source) {
               properties
             });
           }
-          if (migrated.length) return migrated;
+          return migrated;
         }
       }
 
