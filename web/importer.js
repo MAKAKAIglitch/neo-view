@@ -181,8 +181,9 @@ function parseSqlite(bytes, source) {
         const legacyColumns = columnsFor(legacyRecordsTable);
         if (has(legacyColumns, "latitude") && has(legacyColumns, "longitude")
           && has(legacyColumns, "identifier") && has(legacyColumns, "kind")) {
+          const activeOnly = has(legacyColumns, "deleted") ? ' WHERE COALESCE("deleted", 0)=0' : "";
           const legacyRows = rowsAsObjects(database.exec(
-            `SELECT * FROM ${quoteIdentifier(legacyRecordsTable)} WHERE COALESCE("deleted", 0)=0`
+            `SELECT * FROM ${quoteIdentifier(legacyRecordsTable)}${activeOnly}`
           ));
           const migrated = [];
           for (const row of legacyRows) {
