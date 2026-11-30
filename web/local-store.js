@@ -56,19 +56,21 @@ function nowIso() {
 export async function getRecords() {
   const db = await openDatabase();
   const tx = db.transaction("records", "readonly");
+  const done = transactionDone(tx);
   const result = await requestResult(tx.objectStore("records").getAll());
-  await transactionDone(tx);
+  await done;
   return result;
 }
 
 export async function getHistory() {
   const db = await openDatabase();
   const tx = db.transaction(["imports", "history"], "readonly");
+  const done = transactionDone(tx);
   const [imports, events] = await Promise.all([
     requestResult(tx.objectStore("imports").getAll()),
     requestResult(tx.objectStore("history").getAll())
   ]);
-  await transactionDone(tx);
+  await done;
   imports.sort((a, b) => b.created_at.localeCompare(a.created_at));
   events.sort((a, b) => b.id - a.id);
   return { imports, events: events.slice(0, 300) };
@@ -111,8 +113,9 @@ export async function importRecordSet(name, parsedRecords) {
 async function changeRecord(id, deleted) {
   const db = await openDatabase();
   const read = db.transaction("records", "readonly");
+  const readDone = transactionDone(read);
   const record = await requestResult(read.objectStore("records").get(id));
-  await transactionDone(read);
+  await readDone;
   if (!record || record.deleted === deleted) {
     throw new Error(deleted ? "Запись не найдена или уже удалена." : "Удалённая запись не найдена.");
   }
@@ -163,8 +166,9 @@ export async function bulkDeletePolygon(ring) {
   if (!Array.isArray(ring) || ring.length < 4) throw new Error("Некорректная геометрия области.");
   const db = await openDatabase();
   const read = db.transaction("records", "readonly");
+  const readDone = transactionDone(read);
   const allRecords = await requestResult(read.objectStore("records").getAll());
-  await transactionDone(read);
+  await readDone;
   const selected = allRecords.filter(record =>
     !record.deleted && pointInPolygon(record.lon, record.lat, ring)
   );
@@ -194,6 +198,7 @@ export async function bulkRestoreBatch(batchId) {
   if (!batchId) throw new Error("Не указана операция восстановления.");
   const db = await openDatabase();
   const read = db.transaction(["history", "records"], "readonly");
+  const readDone = transactionDone(read);
   const [historyRows, allRecords] = await Promise.all([
     requestResult(read.objectStore("history").getAll()),
     requestResult(read.objectStore("records").getAll())
@@ -203,7 +208,7 @@ export async function bulkRestoreBatch(batchId) {
       && event.details.startsWith(`area-batch:${batchId} |`))
     .map(event => event.record_id));
   const selected = allRecords.filter(record => record.deleted && ids.has(record.id));
-  await transactionDone(read);
+  await readDone;
   if (!selected.length) return { affected: 0 };
   if (selected.length > 100000) throw new Error("За одну операцию можно изменить не более 100 000 записей.");
   const created_at = nowIso();
