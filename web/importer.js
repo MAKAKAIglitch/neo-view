@@ -275,6 +275,7 @@ async function parseZip(bytes, source) {
   });
   if (!entries.length) throw new Error("В ZIP не найдены CSV или SQLite файлы.");
   const parsed = [];
+  let declaredTotal = 0;
   let totalUncompressed = 0;
   for (const [name, entry] of entries) {
     const declaredSize = entry._data?.uncompressedSize;
@@ -282,12 +283,12 @@ async function parseZip(bytes, source) {
       throw new Error(`Файл ${name} внутри ZIP превышает лимит 128 MiB.`);
     }
     if (Number.isFinite(declaredSize)) {
-      totalUncompressed += declaredSize;
-      if (totalUncompressed > MAX_ZIP_TOTAL_BYTES) throw new Error("Распакованный ZIP превышает лимит 512 MiB.");
+      declaredTotal += declaredSize;
+      if (declaredTotal > MAX_ZIP_TOTAL_BYTES) throw new Error("Распакованный ZIP превышает лимит 512 MiB.");
     }
     const contents = await entry.async("uint8array");
     if (contents.byteLength > MAX_ZIP_ENTRY_BYTES) throw new Error(`Файл ${name} внутри ZIP превышает лимит 128 MiB.`);
-    if (!Number.isFinite(declaredSize)) totalUncompressed += contents.byteLength;
+    totalUncompressed += contents.byteLength;
     if (totalUncompressed > MAX_ZIP_TOTAL_BYTES) throw new Error("Распакованный ZIP превышает лимит 512 MiB.");
     const lower = name.toLowerCase();
     const records = lower.endsWith(".csv")
