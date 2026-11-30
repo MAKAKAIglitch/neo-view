@@ -174,6 +174,43 @@ function parseSqlite(bytes, source) {
         `PRAGMA table_info(${quoteIdentifier(table)})`
       )).map(row => canonical(row.name)));
       const has = (columns, name) => columns.has(canonical(name));
+
+      // Compatibility with databases created by Neo View 0.3.x (Rust/SQLite).
+      const legacyRecordsTable = findTable(["records"]);
+      if (legacyRecordsTable) {
+        const legacyColumns = columnsFor(legacyRecordsTable);
+        if (has(legacyColumns, "latitude") && has(legacyColumns, "longitude")
+          && has(legacyColumns, "identifier") && has(legacyColumns, "kind")) {
+          const legacyRows = rowsAsObjects(database.exec(
+            `SELECT * FROM ${quoteIdentifier(legacyRecordsTable)} WHERE COALESCE("deleted", 0)=0`
+          ));
+          const migrated = [];
+          for (const row of legacyRows) {
+            const latitude = valueNumber(row.latitude);
+            const longitude = valueNumber(row.longitude);
+            if (latitude === null || longitude === null || latitude < -90 || latitude > 90
+              || longitude < -180 || longitude > 180) continue;
+            const kind = ["cell", "wifi", "bluetooth"].includes(String(row.kind).toLowerCase())
+              ? String(row.kind).toLowerCase() : "cell";
+            let properties = {};
+            try {
+              const parsed = JSON.parse(row.properties_json || "{}");
+              if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) properties = parsed;
+            } catch { /* Keep malformed legacy properties empty. */ }
+            migrated.push({
+              kind,
+              identifier: valueString(row.identifier) || `Record ${migrated.length + 1}`,
+              latitude,
+              longitude,
+              observed: valueString(row.observed),
+              source: valueString(row.source) || source,
+              properties
+            });
+          }
+          if (migrated.length) return migrated;
+        }
+      }
+
       const report = findTable(["Report"]);
       const position = findTable(["PositionEntity", "Position"]);
       if (report && position) {
