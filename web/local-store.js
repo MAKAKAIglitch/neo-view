@@ -19,7 +19,10 @@ function openDatabase() {
       history.createIndex("record_id", "record_id", { unique: false });
       history.createIndex("action", "action", { unique: false });
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = async () => {
+      try { await navigator.storage?.persist?.(); } catch { /* Browser persistence policy is advisory. */ }
+      resolve(request.result);
+    };
     request.onerror = () => reject(request.error || new Error("Не удалось открыть локальное хранилище."));
     request.onblocked = () => reject(new Error("Локальное хранилище занято другой вкладкой. Закройте другие вкладки Neo View."));
   });
