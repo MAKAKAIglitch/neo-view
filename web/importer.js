@@ -260,7 +260,7 @@ async function parseZip(bytes, source) {
   return parsed;
 }
 
-export async function parseUpload(file) {
+export async function parseUploadDirect(file) {
   if (file.size > MAX_FILE_BYTES) throw new Error(`${file.name}: файл превышает лимит 256 MiB.`);
   const lower = file.name.toLowerCase();
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -270,4 +270,42 @@ export async function parseUpload(file) {
   }
   if (lower.endsWith(".zip")) return parseZip(bytes, file.name);
   throw new Error(`${file.name}: поддерживаются ZIP, CSV, DB и SQLite.`);
+}
+
+let parserWorker;
+let nextRequestId = 0;
+const pendingImports = new Map();
+
+function getParserWorker() {
+  if (parserWorker) return parserWorker;
+  parserWorker = new Worker(new URL("./import-worker.js", import.meta.url));
+  parserWorker.addEventListener("message", event => {
+    const { id, records, error } = event.data || {};
+    const pending = pendingImports.get(id);
+    if (!pending) return;
+    pendingImports.delete(id);
+    if (error) pending.reject(new Error(error));
+    else pending.resolve(records || []);
+  });
+  parserWorker.addEventListener("error", event => {
+    const error = new Error(event.message || "Ошибка фонового импортёра.");
+    for (const pending of pendingImports.values()) pending.reject(error);
+    pendingImports.clear();
+    parserWorker?.terminate();
+    parserWorker = null;
+  });
+  return parserWorker;
+}
+
+export function parseUpload(file) {
+  return new Promise((resolve, reject) => {
+    const id = ++nextRequestId;
+    pendingImports.set(id, { resolve, reject });
+    try {
+      getParserWorker().postMessage({ id, file });
+    } catch (error) {
+      pendingImports.delete(id);
+      reject(error);
+    }
+  });
 }
