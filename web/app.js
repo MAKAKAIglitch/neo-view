@@ -1,11 +1,12 @@
 import * as maplibregl from "https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.mjs";
-/* Neo View 0.3.0 — MapLibre UI with Rust API and local SQLite persistence. */
+import { getRecords, getHistory, importRecordSet, deleteRecord as deleteStoredRecord, restoreRecord as restoreStoredRecord, clearAllData, bulkDeletePolygon, bulkRestoreBatch } from "./local-store.js";
+import { parseUpload } from "./importer.js";
+/* Neo View — browser-only app with local IndexedDB storage. */
 (() => {
 "use strict";
 let map,records=[],selected=null,currentStyle="ofm-liberty",darkMap=false,mapReady=false,areaSelectMode=false,areaSelection=null,areaSelectionIds=[],lastAreaDeletedBatchId=null,selectionBox=null,dragStart=null,restoreDragPan=false,measureMode=false,measurementPoints=[];
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-async function api(url,options={}){const response=await fetch(url,options);if(!response.ok)throw Error((await response.text())||("HTTP "+response.status));if(response.status===204)return null;return response.json();}
 function setStatus(message,error=false){$("importStatus").textContent=message;$("importStatus").classList.toggle("error",error);}
 const styles={
  "ofm-liberty":{url:"https://tiles.openfreemap.org/styles/liberty",credit:'© <a href="https://openfreemap.org/">OpenFreeMap</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'},
@@ -250,21 +251,27 @@ function setDarkMap(enabled){darkMap=Boolean(enabled);$("darkMapToggle").checked
 function setMapStyle(name){if(name==="carto-dark"){setDarkMap(true);$("mapStyle").value=currentStyle;return;}if(!styles[name]||!map)return;currentStyle=name;localStorage.setItem("neo-view-map-style",name);if(!darkMap)applyMapStyle();}
 async function importFiles(files){
  const selectedFiles=Array.from(files||[]);if(!selectedFiles.length)return;
- const form=new FormData();selectedFiles.forEach(file=>form.append("files",file,file.name));
+ let importedCount=0,totalRecords=0;
  try{
-  setStatus("Rust обрабатывает "+selectedFiles.length+" файл(а/ов)…");
-  const result=await api("/api/import",{method:"POST",body:form});
+  for(let index=0;index<selectedFiles.length;index++){
+   const file=selectedFiles[index];
+   setStatus("Обработка "+file.name+" ("+(index+1)+" из "+selectedFiles.length+")…");
+   const parsed=await parseUpload(file);
+   if(!parsed.length)throw new Error(file.name+": не найдено записей с корректными координатами.");
+   await importRecordSet(file.name,parsed);
+   importedCount++;totalRecords+=parsed.length;
+  }
   await refreshRecords();await renderHistory();
-  setStatus("Импортировано "+result.total_records.toLocaleString("ru-RU")+" записей из "+result.imported.length+" файла(ов).");
+  setStatus("Импортировано "+totalRecords.toLocaleString("ru-RU")+" записей из "+importedCount+" файла(ов).");
   const points=filtered();if(points.length){const bounds=new maplibregl.LngLatBounds();points.forEach(r=>bounds.extend([r.lon,r.lat]));map.fitBounds(bounds,{padding:55,maxZoom:14,duration:900});}
  }catch(error){setStatus(error.message,true);}finally{$("fileInput").value="";}
 }
 function filtered(){const q=$("searchInput").value.toLowerCase().trim();return records.filter(r=>{const toggleId=({cell:"cellsToggle",wifi:"wifiToggle",bluetooth:"btToggle"})[r.kind];return !r.deleted&&Boolean(toggleId&&$(toggleId)?.checked)&&(!q||[r.identifier,r.kind,r.observed,JSON.stringify(r.properties)].join(" ").toLowerCase().includes(q));});}
 function render(){if(!mapReady)return;const shown=filtered();const source=map.getSource("signals");if(source)source.setData(featureCollection());const cellSource=map.getSource("cells-clustered");if(cellSource)cellSource.setData(cellFeatureCollection());$("cellsCount").textContent=records.filter(r=>!r.deleted&&r.kind==="cell").length.toLocaleString("ru-RU");$("wifiCount").textContent=records.filter(r=>!r.deleted&&r.kind==="wifi").length.toLocaleString("ru-RU");$("btCount").textContent=records.filter(r=>!r.deleted&&r.kind==="bluetooth").length.toLocaleString("ru-RU");$("recordsSummary").textContent="Показано "+shown.length.toLocaleString("ru-RU")+" · Всего "+records.filter(r=>!r.deleted).length.toLocaleString("ru-RU");$("mapSubheading").textContent=shown.length?shown.length.toLocaleString("ru-RU")+" точек на карте":"Импортируйте экспорт NeoStumbler, чтобы начать";$("recordsBody").innerHTML=shown.slice(0,600).map(r=>'<tr data-id="'+r.id+'"><td><span class="type-pill '+r.kind+'">'+(r.kind==="cell"?"Соты":r.kind==="wifi"?"Wi-Fi":"Bluetooth")+'</span></td><td>'+esc(r.identifier)+'</td><td>'+r.lat.toFixed(5)+", "+r.lon.toFixed(5)+'</td><td>'+esc(r.observed||"—")+'</td><td><button class="delete-btn" data-delete="'+r.id+'">Удалить</button></td></tr>').join("")||'<tr><td colspan="5" class="empty-row">Подходящих записей нет.</td></tr>';$("exportBtn").disabled=!shown.length;document.querySelectorAll("#recordsBody tr[data-id]").forEach(el=>el.addEventListener("click",e=>{if(e.target.closest("button"))return;const r=records.find(x=>x.id===el.dataset.id);if(r){map.flyTo({center:[r.lon,r.lat],zoom:16,duration:900});showDetails(r);}}));document.querySelectorAll("[data-delete]").forEach(b=>b.addEventListener("click",e=>{e.stopPropagation();deleteRecord(b.dataset.delete);}));if($("heatToggle").checked&&map.getLayer("signals-heat"))map.setLayoutProperty("signals-heat","visibility","visible");else if(map.getLayer("signals-heat"))map.setLayoutProperty("signals-heat","visibility","none");}
 function showDetails(r){selected=r;$("details").innerHTML='<div class="detail-card"><div class="section-title">СВЕДЕНИЯ О ЗАПИСИ <span>'+esc(r.kind.toUpperCase())+'</span></div><h3>'+esc(r.identifier)+'</h3>'+Object.entries({Широта:r.lat,Долгота:r.lon,"Время наблюдения":r.observed||"—",Источник:r.source,...r.properties}).slice(0,35).map(([k,v])=>'<div class="detail-row"><small>'+esc(k)+'</small><b>'+esc(v||"—")+'</b></div>').join("")+'<div class="detail-actions"><button class="tool-btn danger" id="detailDelete">Удалить запись</button></div></div>';$("detailDelete").onclick=()=>deleteRecord(r.id);}
-async function refreshRecords(){records=await api("/api/records");recalculateAreaIds();render();updateAreaTools();}
+async function refreshRecords(){records=await getRecords();recalculateAreaIds();render();updateAreaTools();}
 async function renderHistory(){
- const data=await api("/api/history");
+ const data=await getHistory();
  const imports=data.imports.map(item=>'<div class="history-item"><b>'+esc(item.name)+'</b><small>'+esc(new Date(item.created_at).toLocaleString("ru-RU"))+' · '+Number(item.count).toLocaleString("ru-RU")+' записей</small></div>');
  const events=data.events.filter(event=>event.action!=="imported").map(event=>{
   const label=event.action==="deleted"?"УДАЛЕНО":"ВОССТАНОВЛЕНО";
@@ -277,16 +284,16 @@ async function renderHistory(){
 }
 async function deleteRecord(id){
  const record=records.find(item=>item.id===id);if(!record||!confirm("Удалить запись? Её можно будет восстановить из истории."))return;
- try{await api("/api/records/"+encodeURIComponent(id),{method:"DELETE"});if(selected?.id===id)$("details").innerHTML='<div class="details-empty"><b>Запись удалена</b><p>Её можно восстановить из истории.</p></div>';selected=null;await refreshRecords();await renderHistory();}
+ try{await deleteStoredRecord(id);if(selected?.id===id)$("details").innerHTML='<div class="details-empty"><b>Запись удалена</b><p>Её можно восстановить из истории.</p></div>';selected=null;await refreshRecords();await renderHistory();}
  catch(error){setStatus(error.message,true);}
 }
 async function restoreRecord(id){
- try{await api("/api/records/"+encodeURIComponent(id)+"/restore",{method:"POST"});await refreshRecords();await renderHistory();setStatus("Запись восстановлена.");}
+ try{await restoreStoredRecord(id);await refreshRecords();await renderHistory();setStatus("Запись восстановлена.");}
  catch(error){setStatus(error.message,true);}
 }
 async function clearAll(){
  if(!confirm("Удалить все импортированные наборы, записи и историю с этого ПК?"))return;
- try{await api("/api/imports",{method:"DELETE"});records=[];selected=null;lastAreaDeletedBatchId=null;localStorage.removeItem("neo-view-last-area-batch");areaSelection=null;areaSelectionIds=[];syncAreaLayer();await refreshRecords();await renderHistory();updateAreaTools();$("details").innerHTML='<div class="details-empty"><b>Исследуйте карту</b></div>';setStatus("Локальная история очищена.");}
+ try{await clearAllData();records=[];selected=null;lastAreaDeletedBatchId=null;localStorage.removeItem("neo-view-last-area-batch");areaSelection=null;areaSelectionIds=[];syncAreaLayer();await refreshRecords();await renderHistory();updateAreaTools();$("details").innerHTML='<div class="details-empty"><b>Исследуйте карту</b></div>';setStatus("Локальная история очищена.");}
  catch(error){setStatus(error.message,true);}
 }
 function downloadRecordsCSV(rows,filename){
@@ -322,7 +329,7 @@ async function deleteAreaRecords(){
  if(!ids.length||!polygon?.length)return;
  if(!confirm("Удалить "+ids.length.toLocaleString("ru-RU")+" записей внутри выделенной области? Их можно будет восстановить даже после перезагрузки страницы."))return;
  try{
-  const result=await api("/api/records/bulk-delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({polygon})});
+  const result=await bulkDeletePolygon(polygon);
   lastAreaDeletedBatchId=result.batch_id||null;
   if(lastAreaDeletedBatchId)localStorage.setItem("neo-view-last-area-batch",lastAreaDeletedBatchId);
   else localStorage.removeItem("neo-view-last-area-batch");
@@ -334,7 +341,7 @@ async function deleteAreaRecords(){
 async function restoreAreaRecords(){
  const batchId=lastAreaDeletedBatchId;if(!batchId)return;
  try{
-  const result=await api("/api/records/bulk-restore",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({batch_id:batchId})});
+  const result=await bulkRestoreBatch(batchId);
   lastAreaDeletedBatchId=null;localStorage.removeItem("neo-view-last-area-batch");
   await refreshRecords();await renderHistory();
   setStatus("Восстановлено "+result.affected.toLocaleString("ru-RU")+" записей.",false);
@@ -352,6 +359,6 @@ $("fileInput").addEventListener("change",e=>{importFiles(e.target.files);e.targe
   updateAreaTools();updateMeasureTools();
   await Promise.all([refreshRecords(),renderHistory()]);
   if(records.length){const bounds=new maplibregl.LngLatBounds();records.forEach(r=>bounds.extend([r.lon,r.lat]));const fit=()=>map.fitBounds(bounds,{padding:55,maxZoom:13});if(map.loaded())fit();else map.once("load",fit);}
- }catch(error){setStatus("Не удалось запустить локальное ядро Rust: "+error.message,true);console.error(error);}
+ }catch(error){setStatus("Не удалось запустить Neo View: "+error.message,true);console.error(error);}
 })();
 })();
