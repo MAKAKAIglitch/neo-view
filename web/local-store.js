@@ -194,17 +194,15 @@ export async function bulkRestoreBatch(batchId) {
   if (!batchId) throw new Error("Не указана операция восстановления.");
   const db = await openDatabase();
   const read = db.transaction(["history", "records"], "readonly");
-  const historyRows = await requestResult(read.objectStore("history").getAll());
-  const ids = [...new Set(historyRows
+  const [historyRows, allRecords] = await Promise.all([
+    requestResult(read.objectStore("history").getAll()),
+    requestResult(read.objectStore("records").getAll())
+  ]);
+  const ids = new Set(historyRows
     .filter(event => event.action === "deleted" && event.record_id
       && event.details.startsWith(`area-batch:${batchId} |`))
-    .map(event => event.record_id))];
-  const recordsStore = read.objectStore("records");
-  const selected = [];
-  for (const id of ids) {
-    const record = await requestResult(recordsStore.get(id));
-    if (record?.deleted) selected.push(record);
-  }
+    .map(event => event.record_id));
+  const selected = allRecords.filter(record => record.deleted && ids.has(record.id));
   await transactionDone(read);
   if (!selected.length) return { affected: 0 };
   if (selected.length > 100000) throw new Error("За одну операцию можно изменить не более 100 000 записей.");
