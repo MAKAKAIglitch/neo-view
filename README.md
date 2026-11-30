@@ -65,7 +65,7 @@
 Основной код сайта находится в `web/`:
 
 - `web/app.js` — интерфейс, карта и взаимодействие.
-- `web/importer.js` — CSV, ZIP и SQLite импорт.
+- `web/importer.js` — CSV, ZIP и SQLite импорт.\n- `web/import-worker.js` — фоновый поток для разбора больших файлов.
 - `web/local-store.js` — локальное хранилище и история операций.
 - `web/index.html`, `web/styles.css` — разметка и оформление.
 
